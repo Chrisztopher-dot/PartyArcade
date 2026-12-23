@@ -16,9 +16,9 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 
 > **Screenshots**
 >
-> | Home & Dual Modes | PartyBox Lobby (QR + Tournament) | Mobile Word Puzzle (SV) |
-> | :---: | :---: | :---: |
-> | ![PartyArcade Home](docs/screenshots/home-desktop.png) | ![PartyBox Lobby](docs/screenshots/partybox-lobby.png) | ![Mobile Word Puzzle](docs/screenshots/mobile-word-puzzle.png) |
+> | Home & Dual Modes | PartyBox Lobby (QR + Tournament) | Connect Four (Rust + WASM AI) | Mobile Word Puzzle (SV) |
+> | :---: | :---: | :---: | :---: |
+> | ![PartyArcade Home](docs/screenshots/home-desktop.png) | ![PartyBox Lobby](docs/screenshots/partybox-lobby.png) | ![Connect Four Rust WASM](docs/screenshots/connect-four-wasm.png) | ![Mobile Word Puzzle](docs/screenshots/mobile-word-puzzle.png) |
 
 ---
 
@@ -36,13 +36,17 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
   2. **Imposter:** Social deduction where one player doesn't know the secret word — role reveal, discussion timer, and voting
   3. **Draw & Guess:** Real-time normalized HTML5 Canvas stroke sync with colors, brush size, eraser, clear, and spoiler-free guess feed
   4. **Most Likely To ("Vem i rummet?"):** Simultaneous secret voting on funny prompts with animated vote breakdown bars and consensus bonus points
-- **Tournament Mode:** Toggle cumulative scoring in the lobby to chain multiple PartyBox games into a single championship!
+  5. **Reaction Duel:** Random CSPRNG delay (`2–5s`), neon-green flash, millisecond scoring, and false-start traps across 5 fast rounds
+- **Tournament Mode & Host Tools:** Toggle cumulative scoring across games, **Kick player** (`room:kick`), and **Next / Reveal** (`room:skipRound`)
 
 ### Pocket Arcade (Singleplayer, Offline PWA)
-1. **2048:** Arrow keys, WASD, swipe & accessible buttons, highscores, emoji result share, and **Daily Challenge** seeded board
+1. **2048:** Arrow keys, WASD, swipe & accessible buttons, 1-step Undo (`Ctrl+Z`), highscores, emoji result share, and **Daily Challenge** seeded board
 2. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
 3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, emoji share grid (`🟩🟨⬛🟩🟩`), stats, and Daily Challenge streaks
 4. **Memory Match:** 16-card neon pair game with move counter, timer, best moves, emoji share, and **Daily Challenge** seeded deck
+5. **Connect Four (`Rust + WASM AI`):** Zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning AI (Easy 2 / Medium 4 / Hard 6 plies deep) with live node & `ms` telemetry, local 2-player mode, and offline PWA precaching
+6. **Neon Snake:** Accelerating classic arcade snake with wrap/walls toggle, swipe, WASD, arrows, and mobile D-pad
+7. **Minesweeper:** First-click-safe flood-fill logic puzzle, `8×8` & `10×10` boards, mobile flag mode, and desktop right-click
 
 ### Platform & Security Highlights
 - **Full i18n (`SV` / `EN`)** with persistent header switcher and localized trivia categories
@@ -57,7 +61,8 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 
 ```mermaid
 flowchart LR
-    Client["React 19 + Vite PWA\n(TV Host / Mobile / Arcade)"]
+    Client["React 19 + Vite PWA\n(TV Host / Mobile / Rust WASM)"]
+    Wasm["Rust -> WebAssembly\n(Connect Four Alpha-Beta AI)"]
     Edge["HTTPS/TLS Edge\n(Caddy or AWS ALB TLS 1.3)"]
     Nginx["Nginx Reverse Proxy\n(Static + CSP + /api + WS)"]
     Server["Node.js 22 + Express 5\nSocket.io Server"]
@@ -66,6 +71,7 @@ flowchart LR
     SSM["AWS SSM Parameter Store\n(SecureString Secrets)"]
     CW["AWS CloudWatch\n(Logs & Alarms)"]
 
+    Client <-->|"In-Browser 21 KB"| Wasm
     Client <-->|"HTTPS / WSS"| Edge
     Edge <-->|"HTTP / WS"| Nginx
     Nginx <-->|"HTTP / WS"| Server
@@ -114,9 +120,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
 npm run lint            # ESLint (client, server, e2e)
 npm run typecheck       # TypeScript strict typecheck
-npm test                # Vitest 5 unit tests (29 tests)
-npm run build           # Production build (server + client PWA)
-npm run test:e2e        # Playwright E2E (dual-context sync + mobile/tablet/desktop QA)
+npm test                # Vitest 5 unit tests (38 tests)
+cargo test --manifest-path wasm-engine/Cargo.toml  # Rust AI tests (3 tests)
+npm run build           # Production build (server + client PWA + code-split chunks)
+npm run test:e2e        # Playwright E2E (dual-context sync + all games on mobile/tablet/desktop)
 ```
 
 ---
@@ -156,27 +163,32 @@ terraform validate
 ## Project Structure
 
 ```text
+├── wasm-engine/            # Rust -> WebAssembly (21 KB Alpha-Beta Connect Four AI)
+│   ├── Cargo.toml
+│   └── src/lib.rs          # Zero-dependency engine + Rust unit tests
 ├── client/                 # React 19, TypeScript, Vite, Tailwind 4, PWA, Nginx Dockerfile
+│   ├── public/wasm/        # Compiled offline-cached party_engine.wasm
 │   └── src/
-│       ├── components/     # Header, modals, reactions, achievements
+│       ├── components/     # Header, modals, reactions, achievements, ShareButton
 │       ├── data/           # SV & EN Wordle dictionaries
-│       ├── games/arcade/   # 2048, Reflex Rush, Word Puzzle
-│       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Leaderboard
+│       ├── games/arcade/   # 2048, Reflex, Word Puzzle, Memory, Connect Four, Snake, Minesweeper
+│       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Most Likely To, Reaction Duel
 │       ├── hooks/          # usePartySocket, useCountdown
 │       ├── i18n/           # Type-safe SV / EN translations + LanguageContext
 │       ├── types/
-│       └── utils/          # arcadeLogic, dailySeed, soundManager, achievements, storage
+│       └── utils/          # arcadeLogic, advancedGames, wasmEngine, dailySeed, shareText, storage
 ├── server/                 # Node.js 22, Express 5, Socket.io, Redis adapter, pino, Zod 4
 │   └── src/
 │       ├── config.ts       # Fail-fast Zod env & secret validation
-│       ├── data/           # SV & EN trivia banks (36+ each) & word lists
+│       ├── data/           # SV & EN trivia banks (36+ each), word lists & prompts
 │       ├── services/       # triviaService, contentRotation, contentPackService
 │       └── socketHandlers/ # Real-time game engine & per-socket rate limiter
 ├── infra/                  # Terraform AWS VPC, SGs, EC2, ALB TLS, SSM Secrets, CloudWatch, Caddyfile
 ├── scripts/                # security-check.mjs (pre-push & CI secret/key scanner)
-├── docs/                   # architecture.md, api.md & content-updates.md
+├── docs/                   # architecture.md, api.md, content-updates.md, content-feed.json & screenshots/
 ├── tests/e2e/              # Playwright dual-context sync & responsive QA tests
-├── .github/                # CI workflow (app, security, terraform) & Dependabot
+├── .github/                # CI (5 jobs incl. Rust WASM & Playwright), CD (AWS OIDC) & Dependabot
+├── render.yaml             # One-click Render Blueprint (Redis + Server + Static Client)
 ├── docker-compose.yml      # Local stack (client, server, redis)
 ├── docker-compose.prod.yml # Production HTTPS/TLS overlay (Caddy + Redis auth)
 └── SECURITY.md             # Security controls & pre-push checklist
