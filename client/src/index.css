@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --color-arcade-bg: #090d1a;
+  --color-arcade-surface: #11182c;
+  --color-arcade-card: #172038;
+  --color-arcade-border: #243154;
+  --color-arcade-blue: #38bdf8;
+  --color-arcade-electric: #2563eb;
+  --color-arcade-coral: #ff6b6b;
+  --color-arcade-lime: #84cc16;
+  --color-arcade-neon: #a3e635;
+  --color-arcade-gold: #facc15;
+  --color-arcade-purple: #a855f7;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --shadow-glowBlue: 0 0 24px -4px rgba(56, 189, 248, 0.45);
+  --shadow-glowCoral: 0 0 24px -4px rgba(255, 107, 107, 0.45);
+  --shadow-glowLime: 0 0 24px -4px rgba(163, 230, 53, 0.4);
+
+  --animate-floatUp: floatUp 2.6s ease-out forwards;
+  --animate-popIn: popIn 0.25s ease-out;
+  --animate-shake: shake 0.35s ease-in-out;
+
+  @keyframes floatUp {
+    0% {
+      transform: translateY(0) scale(0.8);
+      opacity: 0;
+    }
+    15% {
+      transform: translateY(-30px) scale(1.15);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-320px) scale(1);
+      opacity: 0;
+    }
+  }
+
+  @keyframes popIn {
+    0% {
+      transform: scale(0.85);
+      opacity: 0;
+    }
+    70% {
+      transform: scale(1.06);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes shake {
+    0%, 100% {
+      transform: translateX(0);
+    }
+    20%, 60% {
+      transform: translateX(-6px);
+    }
+    40%, 80% {
+      transform: translateX(6px);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #090d1a;
+    color: #f1f5f9;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+    min-height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+  }
+}
+
+.neo-grid-bg {
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.14), transparent 36%),
+    radial-gradient(circle at 85% 12%, rgba(255, 107, 107, 0.12), transparent 34%),
+    radial-gradient(circle at 50% 88%, rgba(163, 230, 53, 0.08), transparent 40%),
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, auto, 40px 40px, 40px 40px;
+}
+
+.glass-panel {
+  @apply bg-arcade-surface/85 backdrop-blur-md border border-arcade-border rounded-2xl;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-blue text-slate-950 font-bold px-5 py-3 transition-all hover:bg-sky-300 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowBlue cursor-pointer;
+}
+
+.btn-coral {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-coral text-slate-950 font-bold px-5 py-3 transition-all hover:bg-rose-400 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowCoral cursor-pointer;
+}
+
+.btn-lime {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-neon text-slate-950 font-bold px-5 py-3 transition-all hover:bg-lime-300 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowLime cursor-pointer;
+}
+
+.btn-ghost {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-card/80 border border-arcade-border text-slate-100 font-semibold px-4 py-2.5 transition-all hover:border-arcade-blue/60 hover:bg-arcade-card active:scale-[0.98] disabled:opacity-50 cursor-pointer;
+}

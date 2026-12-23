@@ -1,0 +1,114 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Load local server/.env first, then monorepo root .env (existing process.env always wins)
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  CORS_ORIGIN: z.string().default('http://localhost:5173,http://localhost:8080'),
+  REDIS_URL: z.string().optional(),
+  REQUIRE_REDIS_TLS: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  ROOM_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(7200),
+  TRIVIA_API_URL: z
+    .string()
+    .url()
+    .default('https://opentdb.com/api.php'),
+  TRIVIA_CACHE_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
+  // Optional remote JSON feed URL for rolling out fresh questions & word lists over time
+  CONTENT_FEED_URL: z.string().url().optional(),
+  // Reserved optional server-only API key (never expose via VITE_* or API responses)
+  LLM_API_KEY: z.string().optional(),
+});
+
+export type AppConfig = {
+  nodeEnv: 'development' | 'production' | 'test';
+  isProd: boolean;
+  port: number;
+  logLevel: string;
+  corsOrigins: string[];
+  redisUrl?: string;
+  roomTtlSeconds: number;
+  triviaApiUrl: string;
+  triviaCacheTtlSeconds: number;
+  contentFeedUrl?: string;
+  hasLlmKey: boolean;
+};
+
+export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
+  // Guard against accidentally exposing sensitive secrets to the Vite frontend bundle
+  for (const key of Object.keys(rawEnv)) {
+    if (key.startsWith('VITE_') && /(SECRET|KEY|TOKEN|PASSWORD|CREDENTIAL|PRIVATE)/i.test(key)) {
+      throw new Error(`Unsafe public env var detected (${key}). Never prefix secrets with VITE_.`);
+    }
+  }
+
+  const parsed = EnvSchema.safeParse(rawEnv);
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid environment configuration: ${fields}`);
+  }
+
+  const data = parsed.data;
+  const isProd = data.NODE_ENV === 'production';
+
+  const corsOrigins = data.CORS_ORIGIN.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  if (isProd && corsOrigins.includes('*')) {
+    throw new Error('CORS_ORIGIN wildcard (*) is forbidden in production.');
+  }
+
+  if (data.REDIS_URL && !/^rediss?:\/\//.test(data.REDIS_URL)) {
+    throw new Error('REDIS_URL must start with redis:// or rediss://');
+  }
+  if (isProd && data.REQUIRE_REDIS_TLS && data.REDIS_URL && !data.REDIS_URL.startsWith('rediss://')) {
+    throw new Error('REQUIRE_REDIS_TLS=true requires REDIS_URL to use rediss:// (TLS in transit).');
+  }
+
+  const triviaUrl = new URL(data.TRIVIA_API_URL);
+  const allowLocalHttp =
+    !isProd &&
+    triviaUrl.protocol === 'http:' &&
+    (triviaUrl.hostname === 'localhost' || triviaUrl.hostname === '127.0.0.1');
+  if (triviaUrl.protocol !== 'https:' && !allowLocalHttp) {
+    throw new Error('TRIVIA_API_URL must use HTTPS (HTTP allowed only for localhost in dev).');
+  }
+
+  if (data.CONTENT_FEED_URL) {
+    const feedUrl = new URL(data.CONTENT_FEED_URL);
+    const allowLocalFeed =
+      !isProd &&
+      feedUrl.protocol === 'http:' &&
+      (feedUrl.hostname === 'localhost' || feedUrl.hostname === '127.0.0.1');
+    if (feedUrl.protocol !== 'https:' && !allowLocalFeed) {
+      throw new Error('CONTENT_FEED_URL must use HTTPS (HTTP allowed only for localhost in dev).');
+    }
+  }
+
+  return {
+    nodeEnv: data.NODE_ENV,
+    isProd,
+    port: data.PORT,
+    logLevel: data.LOG_LEVEL ?? (isProd ? 'info' : 'debug'),
+    corsOrigins,
+    redisUrl: data.REDIS_URL || undefined,
+    roomTtlSeconds: data.ROOM_TTL_SECONDS,
+    triviaApiUrl: data.TRIVIA_API_URL,
+    triviaCacheTtlSeconds: data.TRIVIA_CACHE_TTL_SECONDS,
+    contentFeedUrl: data.CONTENT_FEED_URL || undefined,
+    hasLlmKey: Boolean(data.LLM_API_KEY?.trim()),
+  };
+}
+
+export const config = loadConfig();

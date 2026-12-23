@@ -1,0 +1,412 @@
+import {
+  Check,
+  Copy,
+  Eye,
+  LogOut,
+  Monitor,
+  Play,
+  Users,
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { useState } from 'react';
+import { ReactionBar, ReactionOverlay } from '../../components/ReactionOverlay';
+import { useI18n } from '../../i18n/LanguageContext';
+import type {
+  DrawStroke,
+  FloatingReaction,
+  GameType,
+  Language,
+  PublicRoomState,
+  TriviaCategory,
+  TriviaDifficulty,
+} from '../../types';
+import { soundManager } from '../../utils/soundManager';
+import { DrawGuessView } from './DrawGuessView';
+import { ImposterView } from './ImposterView';
+import { TriviaView } from './TriviaView';
+
+interface PartyLobbyProps {
+  room: PublicRoomState;
+  playerId: string;
+  reactions: FloatingReaction[];
+  error: string | null;
+  onUpdateSettings: (updates: {
+    language?: Language;
+    selectedGame?: GameType;
+    triviaCategory?: TriviaCategory;
+    triviaDifficulty?: TriviaDifficulty;
+    triviaRounds?: number;
+  }) => void;
+  onStartGame: (game?: GameType) => void;
+  onReturnToLobby: () => void;
+  onLeaveRoom: () => void;
+  onTriviaAnswer: (optionIndex: number) => void;
+  onImposterReady: () => void;
+  onImposterVote: (targetId: string) => void;
+  onSendStroke: (stroke: DrawStroke) => void;
+  onClearCanvas: () => void;
+  onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
+  onReact: (emoji: string) => void;
+  subscribeStroke: (fn: (stroke: DrawStroke) => void) => () => void;
+  subscribeClear: (fn: () => void) => () => void;
+}
+
+const CATEGORIES: TriviaCategory[] = [
+  'any',
+  'general',
+  'science',
+  'history',
+  'geography',
+  'entertainment',
+  'sports',
+  'culture',
+];
+const DIFFICULTIES: TriviaDifficulty[] = ['any', 'easy', 'medium', 'hard'];
+
+export function PartyLobby(props: PartyLobbyProps) {
+  const { room, playerId, reactions, error } = props;
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  const me = room.players.find((p) => p.id === playerId);
+  const isHost = room.hostPlayerId === playerId;
+  const isTvHost = isHost && !room.settings.hostIsPlayer;
+  const isSpectator = Boolean(me?.isSpectator) && !isTvHost;
+
+  const contestants = room.players.filter((p) => !p.isSpectator);
+  const spectators = room.players.filter((p) => p.isSpectator && !(p.isHost && !room.settings.hostIsPlayer));
+
+  const joinUrl = `${window.location.origin}/?room=${room.code}`;
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      setCopied(true);
+      soundManager.click();
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const errorMessage = error
+    ? t.party.errors[error as keyof typeof t.party.errors] || t.party.errors.GENERIC
+    : null;
+
+  const canStart =
+    (room.selectedGame === 'trivia' && contestants.length >= 1) ||
+    (room.selectedGame === 'draw' && contestants.length >= 2) ||
+    (room.selectedGame === 'imposter' && contestants.length >= 3);
+
+  const minHint =
+    room.selectedGame === 'trivia'
+      ? t.party.minPlayersTrivia
+      : room.selectedGame === 'draw'
+        ? t.party.minPlayersDraw
+        : t.party.minPlayersImposter;
+
+  return (
+    <div className="space-y-5 pb-10">
+      <ReactionOverlay reactions={reactions} />
+
+      {/* Top Room Bar */}
+      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              {t.party.roomCode}
+            </span>
+            <span
+              data-testid="room-code-display"
+              className="rounded-lg bg-arcade-bg px-3 py-1 font-mono text-xl font-bold tracking-[0.22em] text-arcade-blue border border-arcade-blue/40"
+            >
+              {room.code}
+            </span>
+          </div>
+          {isTvHost && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-arcade-coral/15 border border-arcade-coral/40 px-2.5 py-0.5 text-xs font-bold text-arcade-coral">
+              <Monitor className="h-3.5 w-3.5" />
+              {t.party.tvBadge}
+            </span>
+          )}
+          {isSpectator && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-arcade-purple/15 border border-arcade-purple/40 px-2.5 py-0.5 text-xs font-bold text-purple-300">
+              <Eye className="h-3.5 w-3.5" />
+              {t.party.spectatorBadge}
+            </span>
+          )}
+        </div>
+
+        <button onClick={props.onLeaveRoom} className="btn-ghost py-1.5 text-xs text-arcade-coral">
+          <LogOut className="h-3.5 w-3.5" />
+          {t.party.leaveRoom}
+        </button>
+      </div>
+
+      {isSpectator && (
+        <div className="rounded-xl border border-arcade-purple/40 bg-arcade-purple/10 px-4 py-2 text-center text-sm font-medium text-purple-200">
+          {t.party.youAreSpectator}
+        </div>
+      )}
+
+      {/* Active Game View */}
+      {room.phase !== 'lobby' && room.gameState ? (
+        <>
+          {room.gameState.type === 'trivia' && (
+            <TriviaView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onAnswer={props.onTriviaAnswer}
+              onReturnToLobby={props.onReturnToLobby}
+            />
+          )}
+          {room.gameState.type === 'imposter' && (
+            <ImposterView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onReadyToVote={props.onImposterReady}
+              onVote={props.onImposterVote}
+              onReturnToLobby={props.onReturnToLobby}
+            />
+          )}
+          {room.gameState.type === 'draw' && (
+            <DrawGuessView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onSendStroke={props.onSendStroke}
+              onClearCanvas={props.onClearCanvas}
+              onSubmitGuess={props.onSubmitGuess}
+              subscribeStroke={props.subscribeStroke}
+              subscribeClear={props.subscribeClear}
+              onReturnToLobby={props.onReturnToLobby}
+            />
+          )}
+        </>
+      ) : (
+        /* Lobby View */
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          {/* Left: Room Code + QR + Players */}
+          <div className="space-y-4">
+            <div className="glass-panel flex flex-col items-center p-6 text-center">
+              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                {t.party.scanToJoin}
+              </p>
+              <div className="mt-3 rounded-2xl bg-white p-3 shadow-lg">
+                <QRCodeSVG value={joinUrl} size={148} level="M" />
+              </div>
+              <p className="mt-4 font-mono text-4xl font-bold tracking-[0.28em] text-arcade-blue">
+                {room.code}
+              </p>
+              <button onClick={handleCopyLink} className="btn-ghost mt-3 w-full py-2 text-xs">
+                {copied ? <Check className="h-3.5 w-3.5 text-arcade-neon" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? t.app.copied : t.app.copyLink}
+              </button>
+            </div>
+
+            <div className="glass-panel p-4">
+              <h3 className="mb-3 flex items-center gap-2 font-display text-sm font-bold uppercase tracking-wider text-slate-300">
+                <Users className="h-4 w-4 text-arcade-blue" />
+                {t.party.players} ({contestants.length}/{room.settings.maxPlayers})
+              </h3>
+              <div className="space-y-2" data-testid="player-list">
+                {contestants.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 ${
+                      p.connected
+                        ? 'border-arcade-border bg-arcade-card'
+                        : 'border-arcade-coral/40 bg-arcade-card/40 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xl">{p.avatar}</span>
+                      <span className="font-semibold text-white">{p.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {p.isHost && (
+                        <span className="rounded bg-arcade-gold/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-arcade-gold">
+                          {t.party.hostBadge}
+                        </span>
+                      )}
+                      {!p.connected && (
+                        <span className="rounded bg-arcade-coral/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-coral">
+                          {t.party.offlineTag}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {spectators.length > 0 && (
+                <div className="mt-4">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    {t.party.spectators} ({spectators.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {spectators.map((s) => (
+                      <span
+                        key={s.id}
+                        className="rounded-full bg-arcade-card px-2.5 py-1 text-xs text-slate-300"
+                      >
+                        {s.avatar} {s.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Game Picker & Host Settings */}
+          <div className="lg:col-span-2 glass-panel p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-2xl font-bold text-white">{t.party.selectGame}</h2>
+              <div className="flex items-center gap-1 rounded-xl border border-arcade-border bg-arcade-card p-1">
+                {(['sv', 'en'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    disabled={!isHost}
+                    onClick={() => props.onUpdateSettings({ language: lang })}
+                    className={`rounded-lg px-3 py-1 text-xs font-bold uppercase transition-colors ${
+                      room.settings.language === lang
+                        ? 'bg-arcade-neon text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {lang === 'sv' ? 'SV' : 'EN'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {(['trivia', 'imposter', 'draw'] as const).map((gameKey) => {
+                const selected = room.selectedGame === gameKey;
+                const info = t.home.games[gameKey];
+                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨' };
+                return (
+                  <button
+                    key={gameKey}
+                    disabled={!isHost}
+                    onClick={() => {
+                      soundManager.click();
+                      props.onUpdateSettings({ selectedGame: gameKey });
+                    }}
+                    className={`rounded-2xl border-2 p-4 text-left transition-all ${
+                      selected
+                        ? 'border-arcade-blue bg-arcade-blue/15 shadow-glowBlue'
+                        : 'border-arcade-border bg-arcade-card/60 hover:border-slate-500'
+                    } disabled:cursor-default`}
+                  >
+                    <span className="text-3xl">{icons[gameKey]}</span>
+                    <h3 className="mt-2 font-display text-lg font-bold text-white">{info.name}</h3>
+                    <p className="mt-1 text-xs text-slate-300 leading-snug">{info.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {room.selectedGame === 'trivia' && (
+              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.category}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.triviaCategory}
+                    onChange={(e) =>
+                      props.onUpdateSettings({ triviaCategory: e.target.value as TriviaCategory })
+                    }
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {t.party.categories[c]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.difficulty}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.triviaDifficulty}
+                    onChange={(e) =>
+                      props.onUpdateSettings({ triviaDifficulty: e.target.value as TriviaDifficulty })
+                    }
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {DIFFICULTIES.map((d) => (
+                      <option key={d} value={d}>
+                        {t.party.difficulties[d]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.rounds}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.triviaRounds}
+                    onChange={(e) => props.onUpdateSettings({ triviaRounds: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {[4, 6, 8, 10].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {errorMessage && (
+              <p className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 px-4 py-2.5 text-sm text-arcade-coral">
+                {errorMessage}
+              </p>
+            )}
+
+            {isHost ? (
+              <div className="space-y-2 pt-2">
+                <button
+                  disabled={!canStart}
+                  onClick={() => {
+                    soundManager.click();
+                    props.onStartGame(room.selectedGame);
+                  }}
+                  className="btn-lime w-full py-4 text-lg"
+                >
+                  <Play className="h-5 w-5" />
+                  {t.party.startGame}
+                </button>
+                {!canStart && <p className="text-center text-xs text-slate-400">{minHint}</p>}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-arcade-border bg-arcade-card/60 p-4 text-center text-sm font-medium text-slate-300">
+                {t.party.waitingForHost}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reaction bar always accessible in rooms */}
+      <div className="flex justify-center">
+        <ReactionBar onReact={props.onReact} />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,171 @@
+# PartyArcade — Portfolio & Cloud Edition
+
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue?logo=github-actions)](.github/workflows/ci.yml)
+[![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Express](https://img.shields.io/badge/Express-5.3-000000?logo=express&logoColor=white)](https://expressjs.com/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4.3-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
+[![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC?logo=terraform&logoColor=white)](infra/)
+[![Security Audit](https://img.shields.io/badge/npm%20audit-0%20vulnerabilities-84cc16)](SECURITY.md)
+
+A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multiplayer rooms** (**PartyBox**) with **offline-ready singleplayer classics** (**Pocket Arcade**), engineered with containerization, Redis-backed horizontal scaling, HTTPS/TLS production overlays, AWS Terraform IaC, automated secret scanning, and full E2E QA across mobile, tablet, and desktop.
+
+> **Live Demo / Screenshots:** _Add your deployed URL and screenshots/GIFs here once hosted._
+
+---
+
+## Key Features
+
+### PartyBox (Multiplayer via Socket.io + Redis)
+- **4-letter room codes & QR join** (`qrcode.react`) pointing straight to `/?room=XXXX`
+- **Dual-Screen Mode:** Host can run as a **TV / Big Screen** display while guests play from mobile controllers
+- **Hardened Session Reconnect:** `sessionStorage` + cryptographic 192-bit `sessionToken` verified with `crypto.timingSafeEqual` restores players (and scores) seamlessly without session-hijacking risk
+- **Spectator Mode:** Latecomers or extra guests (>8 players) join as spectators and send live floating emoji reactions
+- **Room Language (`SV` / `EN`):** Host controls language for trivia questions, categories, and secret words
+- **Anti-Repetition Rotation:** 7-day Redis-backed seen history prevents repeated trivia questions, Imposter words, and Draw & Guess words per room
+- **Games Included:**
+  1. **Quick Quiz (Trivia):** 15s timer, speed-based scoring, leaderboard & podium. Supports a **rolling Open Trivia DB pool** (up to 150 unique questions cached in Redis) + local curated JSON fallback (36+ questions per language) + optional `CONTENT_FEED_URL` remote packs
+  2. **Imposter:** Social deduction where one player doesn't know the secret word — role reveal, discussion timer, and voting
+  3. **Draw & Guess:** Real-time normalized HTML5 Canvas stroke sync with colors, brush size, eraser, clear, and spoiler-free guess feed
+
+### Pocket Arcade (Singleplayer, Offline PWA)
+1. **2048:** Arrow keys, WASD, swipe & accessible buttons, highscores, and **Daily Challenge** seeded board
+2. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
+3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, stats, and Daily Challenge streaks
+
+### Platform & Security Highlights
+- **Full i18n (`SV` / `EN`)** with persistent header switcher and localized trivia categories
+- **Achievements / Badges** persisted in `localStorage` with non-blocking unlock toasts
+- **Web Audio API `soundManager`** (zero external audio assets, global Mute toggle)
+- **Defense in Depth:** `helmet`, strict `CORS_ORIGIN`, `express-rate-limit`, Socket.io throttling (`100 KB` payload cap), **Zod** env & payload validation, SSRF guards, `Cache-Control: no-store`, global error handler (no stack trace leaks), and `pino` log redaction
+- **Supply Chain & Secret Protection:** `.gitignore`, `.dockerignore`, `.gitleaks.toml`, custom `npm run security:check`, Dependabot grouping, and **0 vulnerabilities** (`npm audit`)
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    Client["React 19 + Vite PWA\n(TV Host / Mobile / Arcade)"]
+    Edge["HTTPS/TLS Edge\n(Caddy or AWS ALB TLS 1.3)"]
+    Nginx["Nginx Reverse Proxy\n(Static + CSP + /api + WS)"]
+    Server["Node.js 22 + Express 5\nSocket.io Server"]
+    Redis[("Redis 7\nRooms, Adapter, Cache & Rotation")]
+    Trivia["Open Trivia DB API\n+ Optional Content Feed"]
+    SSM["AWS SSM Parameter Store\n(SecureString Secrets)"]
+    CW["AWS CloudWatch\n(Logs & Alarms)"]
+
+    Client <-->|"HTTPS / WSS"| Edge
+    Edge <-->|"HTTP / WS"| Nginx
+    Nginx <-->|"HTTP / WS"| Server
+    Server <-->|"rediss:// / TLS"| Redis
+    Server -->|"HTTPS + Zod"| Trivia
+    Server -.->|"Runtime Secrets"| SSM
+    Server -->|"pino JSON logs"| CW
+```
+
+See [docs/architecture.md](docs/architecture.md), [docs/api.md](docs/api.md), [docs/content-updates.md](docs/content-updates.md), and [SECURITY.md](SECURITY.md) for full details.
+
+---
+
+## Quick Start
+
+### 1. Local Development
+```bash
+cp .env.example .env
+npm install
+npm run dev
+```
+- **Client:** http://localhost:5173
+- **Server & Healthcheck:** http://localhost:3001/health
+- **Note:** If Redis is not running locally, the server automatically falls back to an in-memory store with TTL cleanup.
+
+### 2. Docker Compose (Local Production-Like Stack)
+```bash
+cp .env.example .env
+docker compose up --build
+```
+- **App (Nginx + SPA + WS Proxy):** http://localhost:8080
+- **Healthcheck:** http://localhost:8080/health
+
+### 3. Public Production Overlay (Automatic HTTPS/TLS via Caddy + Redis Auth)
+```bash
+DOMAIN=partyarcade.example.com \
+REDIS_PASSWORD=$(openssl rand -hex 24) \
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+---
+
+## Testing & Quality
+
+```bash
+npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
+npm run lint            # ESLint (client, server, e2e)
+npm run typecheck       # TypeScript strict typecheck
+npm test                # Vitest 5 unit tests (29 tests)
+npm run build           # Production build (server + client PWA)
+npm run test:e2e        # Playwright E2E (dual-context sync + mobile/tablet/desktop QA)
+```
+
+---
+
+## Infrastructure as Code (AWS / Terraform)
+
+The [infra/](infra/) directory provisions:
+- VPC with public and private subnets (ready for ElastiCache Redis / ECS Fargate)
+- Least-privilege Security Groups (HTTP/HTTPS only; internal Redis port `6379` restricted to app SG)
+- Hardened Amazon Linux 2023 EC2 host (IMDSv2 with `hop_limit = 1`, encrypted gp3 volume, SSM Session Manager)
+- **AWS SSM Parameter Store** ([infra/secrets.tf](infra/secrets.tf)) for `SecureString` secrets (`ignore_changes` prevents secrets from entering state/Git)
+- Optional **AWS ALB with TLS 1.3** & HTTP→HTTPS `301` redirect ([infra/alb_tls.tf](infra/alb_tls.tf))
+- **CloudWatch** Log Group + CPU and status-check alarms
+
+```bash
+cd infra
+cp terraform.tfvars.example terraform.tfvars
+terraform init -backend=false
+terraform fmt -check -recursive
+terraform validate
+```
+
+---
+
+## Project Progress & Changelog
+
+- **v1.0 — Core Platform & MVP:** Scaffolded monorepo (`client` + `server`), Neo-Arcade theme, SV/EN i18n, Web Audio sound manager, achievements, Pocket Arcade (`2048`, `Reflex Rush`, `Word Puzzle` w/ Daily Challenge), PartyBox (`Quick Quiz`, `Imposter`, `Draw & Guess`, QR join, Host/TV mode, Spectator mode), Redis adapter with in-memory fallback, Docker Compose, AWS Terraform, GitHub Actions CI & Dependabot.
+- **v1.1 — Security & Secret Protection:** Added 192-bit `sessionToken` (`timingSafeEqual`) reconnect protection, `maxHttpBufferSize` cap (`100 KB`), SSRF guards, strict `Cache-Control: no-store`, Zod fail-fast env validation (`config.ts`), external trivia sanitization, `localStorage` prototype-pollution guard, `.dockerignore`, hardened Nginx CSP & Docker Compose, `.gitleaks.toml`, `scripts/security-check.mjs`, CI security job, and [SECURITY.md](SECURITY.md).
+- **v1.2 — Fresh Content Rotation:** Implemented Redis-backed 7-day anti-repetition (`contentRotation.ts`), rolling OpenTDB question pool (up to 150 unique questions), optional HTTPS remote content packs (`CONTENT_FEED_URL`), `GET /api/content/status`, Word Puzzle Free Play anti-repetition, and [docs/content-updates.md](docs/content-updates.md).
+- **v1.3 — Cross-Device QA & Responsive Polish:** Added Playwright responsive QA suite across smartphone (`390×844`), tablet (`768×1024`), and desktop (`1440×900`). Fixed mobile header mute clipping, instant 2048 tile rendering, non-blocking achievement toast positioning, translated Swedish trivia categories, safe-area insets, and scrollable modals.
+- **v1.4 — Major Stack Upgrades & Production TLS:** Upgraded to **React 19.3**, **Express 5.3**, **Tailwind CSS 4.3**, **Framer Motion 15**, **Lucide React 1**, **Vite PWA 2.0**, **Vitest 5.1**, **Zod 4.6**, `node:22-alpine`, and Terraform `1.15.8`. Achieved **0 npm audit vulnerabilities** across all 628 packages. Added Caddy TLS overlay (`docker-compose.prod.yml`), AWS ALB TLS 1.3 (`infra/alb_tls.tf`), AWS SSM Parameter Store (`infra/secrets.tf`), and `REQUIRE_REDIS_TLS` enforcement.
+
+---
+
+## Project Structure
+
+```text
+├── client/                 # React 19, TypeScript, Vite, Tailwind 4, PWA, Nginx Dockerfile
+│   └── src/
+│       ├── components/     # Header, modals, reactions, achievements
+│       ├── data/           # SV & EN Wordle dictionaries
+│       ├── games/arcade/   # 2048, Reflex Rush, Word Puzzle
+│       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Leaderboard
+│       ├── hooks/          # usePartySocket, useCountdown
+│       ├── i18n/           # Type-safe SV / EN translations + LanguageContext
+│       ├── types/
+│       └── utils/          # arcadeLogic, dailySeed, soundManager, achievements, storage
+├── server/                 # Node.js 22, Express 5, Socket.io, Redis adapter, pino, Zod 4
+│   └── src/
+│       ├── config.ts       # Fail-fast Zod env & secret validation
+│       ├── data/           # SV & EN trivia banks (36+ each) & word lists
+│       ├── services/       # triviaService, contentRotation, contentPackService
+│       └── socketHandlers/ # Real-time game engine & per-socket rate limiter
+├── infra/                  # Terraform AWS VPC, SGs, EC2, ALB TLS, SSM Secrets, CloudWatch, Caddyfile
+├── scripts/                # security-check.mjs (pre-push & CI secret/key scanner)
+├── docs/                   # architecture.md, api.md & content-updates.md
+├── tests/e2e/              # Playwright dual-context sync & responsive QA tests
+├── .github/                # CI workflow (app, security, terraform) & Dependabot
+├── docker-compose.yml      # Local stack (client, server, redis)
+├── docker-compose.prod.yml # Production HTTPS/TLS overlay (Caddy + Redis auth)
+└── SECURITY.md             # Security controls & pre-push checklist
+```

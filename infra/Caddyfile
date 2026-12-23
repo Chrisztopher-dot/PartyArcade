@@ -1,0 +1,16 @@
+# Automatic HTTPS/TLS (Let's Encrypt) + HTTP->HTTPS redirect + HSTS for PartyArcade
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy client:80 {
+		header_up X-Forwarded-Proto https
+	}
+}

@@ -1,0 +1,377 @@
+import crypto from 'node:crypto';
+import { logger } from './logger.js';
+import { redisStore } from './redisClient.js';
+import type {
+  GameType,
+  Language,
+  Player,
+  PublicDrawState,
+  PublicImposterState,
+  PublicRoomState,
+  PublicTriviaState,
+  Room,
+  TriviaCategory,
+  TriviaDifficulty,
+} from './types.js';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PLAYER_COLORS = [
+  '#38bdf8',
+  '#ff6b6b',
+  '#a3e635',
+  '#facc15',
+  '#a855f7',
+  '#fb923c',
+  '#2dd4bf',
+  '#f472b6',
+];
+const ROOM_PREFIX = 'room:';
+const ROOM_TTL = Number(process.env.ROOM_TTL_SECONDS) || 7200;
+
+export function generateRoomCode(): string {
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += ROOM_CODE_ALPHABET[crypto.randomInt(0, ROOM_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+export function generateSessionToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+function timingSafeEqualToken(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/** Pure scoring helper (exported for unit tests). */
+export function calculateTriviaPoints(isCorrect: boolean, remainingMs: number, totalMs: number): number {
+  if (!isCorrect) return 0;
+  const clamped = Math.max(0, Math.min(remainingMs, totalMs));
+  const speedRatio = totalMs > 0 ? clamped / totalMs : 0;
+  return Math.round(500 + speedRatio * 500);
+}
+
+/** Pure scoring helper for Draw & Guess (exported for unit tests). */
+export function calculateDrawGuessPoints(
+  guesserOrderIndex: number,
+  remainingMs: number,
+  totalMs: number
+): { guesserPoints: number; drawerPoints: number } {
+  const ratio = totalMs > 0 ? Math.max(0, Math.min(remainingMs, totalMs)) / totalMs : 0;
+  const orderBonus = Math.max(0, 150 - guesserOrderIndex * 40);
+  const guesserPoints = Math.round(250 + ratio * 350 + orderBonus);
+  const drawerPoints = 120;
+  return { guesserPoints, drawerPoints };
+}
+
+/** Pure case/accent-tolerant guess matcher (exported for unit tests). */
+export function isGuessMatch(guess: string, secretWord: string): boolean {
+  const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  return normalize(guess) === normalize(secretWord);
+}
+
+class RoomManager {
+  async saveRoom(room: Room): Promise<void> {
+    room.updatedAt = Date.now();
+    await redisStore.set(`${ROOM_PREFIX}${room.code}`, JSON.stringify(room), ROOM_TTL);
+  }
+
+  async getRoom(code: string): Promise<Room | null> {
+    const raw = await redisStore.get(`${ROOM_PREFIX}${code.toUpperCase()}`);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as Room;
+    } catch {
+      return null;
+    }
+  }
+
+  async deleteRoom(code: string): Promise<void> {
+    await redisStore.del(`${ROOM_PREFIX}${code.toUpperCase()}`);
+  }
+
+  async countActiveRooms(): Promise<number> {
+    const keys = await redisStore.keys(`${ROOM_PREFIX}*`);
+    return keys.length;
+  }
+
+  async createRoom(params: {
+    socketId: string;
+    playerName: string;
+    avatar: string;
+    language: Language;
+    hostIsPlayer: boolean;
+    selectedGame: GameType;
+  }): Promise<{ room: Room; player: Player }> {
+    let code = generateRoomCode();
+    let attempts = 0;
+    while ((await this.getRoom(code)) && attempts < 20) {
+      code = generateRoomCode();
+      attempts++;
+    }
+
+    const playerId = crypto.randomUUID();
+    const sessionToken = generateSessionToken();
+    const now = Date.now();
+    const hostPlayer: Player = {
+      id: playerId,
+      sessionToken,
+      socketId: params.socketId,
+      name: params.playerName,
+      avatar: params.avatar,
+      color: PLAYER_COLORS[0],
+      score: 0,
+      connected: true,
+      isHost: true,
+      isSpectator: !params.hostIsPlayer, // TV/Host mode doesn't occupy a player slot
+      joinedAt: now,
+      lastSeenAt: now,
+      streak: 0,
+      stats: { fastAnswers: 0, imposterWins: 0, drawWins: 0, correctGuesses: 0 },
+    };
+
+    const room: Room = {
+      code,
+      hostPlayerId: playerId,
+      phase: 'lobby',
+      selectedGame: params.selectedGame,
+      settings: {
+        language: params.language,
+        hostIsPlayer: params.hostIsPlayer,
+        maxPlayers: 8,
+        triviaCategory: 'any',
+        triviaDifficulty: 'any',
+        triviaRounds: 6,
+        drawRoundsPerPlayer: 1,
+      },
+      players: [hostPlayer],
+      gameState: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.saveRoom(room);
+    logger.info(
+      { roomCode: code, hostPlayerId: playerId, language: params.language, hostIsPlayer: params.hostIsPlayer },
+      'Room created'
+    );
+    return { room, player: hostPlayer };
+  }
+
+  async joinRoom(params: {
+    roomCode: string;
+    socketId: string;
+    playerName: string;
+    avatar: string;
+    asSpectator?: boolean;
+  }): Promise<{ room: Room; player: Player; error?: string } | { error: string }> {
+    const room = await this.getRoom(params.roomCode);
+    if (!room) {
+      return { error: 'ROOM_NOT_FOUND' };
+    }
+
+    const activePlayers = room.players.filter((p) => !p.isSpectator);
+    const shouldBeSpectator =
+      Boolean(params.asSpectator) ||
+      room.phase !== 'lobby' ||
+      activePlayers.length >= room.settings.maxPlayers;
+
+    // Deduplicate identical names subtly
+    let finalName = params.playerName;
+    const existingNames = new Set(room.players.map((p) => p.name.toLowerCase()));
+    if (existingNames.has(finalName.toLowerCase())) {
+      let suffix = 2;
+      while (existingNames.has(`${finalName} ${suffix}`.toLowerCase())) suffix++;
+      finalName = `${finalName.slice(0, 15)} ${suffix}`;
+    }
+
+    const now = Date.now();
+    const player: Player = {
+      id: crypto.randomUUID(),
+      sessionToken: generateSessionToken(),
+      socketId: params.socketId,
+      name: finalName,
+      avatar: params.avatar,
+      color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
+      score: 0,
+      connected: true,
+      isHost: false,
+      isSpectator: shouldBeSpectator,
+      joinedAt: now,
+      lastSeenAt: now,
+      streak: 0,
+      stats: { fastAnswers: 0, imposterWins: 0, drawWins: 0, correctGuesses: 0 },
+    };
+
+    room.players.push(player);
+    await this.saveRoom(room);
+    logger.info(
+      { roomCode: room.code, playerId: player.id, isSpectator: player.isSpectator },
+      'Player joined room'
+    );
+    return { room, player };
+  }
+
+  async reconnectPlayer(
+    roomCode: string,
+    playerId: string,
+    sessionToken: string,
+    newSocketId: string
+  ): Promise<{ room: Room; player: Player } | null> {
+    const room = await this.getRoom(roomCode);
+    if (!room) return null;
+
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) return null;
+
+    if (!player.sessionToken || !timingSafeEqualToken(sessionToken, player.sessionToken)) {
+      logger.warn({ roomCode: room.code, playerId }, 'Rejected reconnect attempt with invalid session token');
+      return null;
+    }
+
+    player.socketId = newSocketId;
+    player.connected = true;
+    player.lastSeenAt = Date.now();
+    await this.saveRoom(room);
+    logger.info({ roomCode: room.code, playerId: player.id, isHost: player.isHost }, 'Player reconnected');
+    return { room, player };
+  }
+
+  async markDisconnected(roomCode: string, socketId: string): Promise<{ room: Room; player: Player } | null> {
+    const room = await this.getRoom(roomCode);
+    if (!room) return null;
+
+    const player = room.players.find((p) => p.socketId === socketId);
+    if (!player) return null;
+
+    player.connected = false;
+    player.lastSeenAt = Date.now();
+    await this.saveRoom(room);
+    logger.info({ roomCode: room.code, playerId: player.id }, 'Player disconnected (session preserved for reconnect)');
+    return { room, player };
+  }
+
+  async updateSettings(
+    roomCode: string,
+    actorId: string,
+    updates: Partial<{
+      language: Language;
+      selectedGame: GameType;
+      triviaCategory: TriviaCategory;
+      triviaDifficulty: TriviaDifficulty;
+      triviaRounds: number;
+      drawRoundsPerPlayer: number;
+    }>
+  ): Promise<Room | null> {
+    const room = await this.getRoom(roomCode);
+    if (!room || room.hostPlayerId !== actorId) return null;
+
+    if (updates.language) room.settings.language = updates.language;
+    if (updates.selectedGame) room.selectedGame = updates.selectedGame;
+    if (updates.triviaCategory) room.settings.triviaCategory = updates.triviaCategory;
+    if (updates.triviaDifficulty) room.settings.triviaDifficulty = updates.triviaDifficulty;
+    if (updates.triviaRounds) room.settings.triviaRounds = updates.triviaRounds;
+    if (updates.drawRoundsPerPlayer) room.settings.drawRoundsPerPlayer = updates.drawRoundsPerPlayer;
+
+    await this.saveRoom(room);
+    return room;
+  }
+
+  /** Build a sanitized per-recipient view so secret info is never leaked. */
+  toPublicRoomState(room: Room, viewerPlayerId: string): PublicRoomState {
+    const isHostViewer = room.hostPlayerId === viewerPlayerId;
+    const hostTvMode = isHostViewer && !room.settings.hostIsPlayer;
+
+    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | null = null;
+
+    if (room.gameState) {
+      if (room.gameState.type === 'trivia') {
+        const gs = room.gameState;
+        const myAns = gs.answers[viewerPlayerId];
+        const roundPoints: Record<string, number> = {};
+        if (gs.stage !== 'question') {
+          for (const [pid, a] of Object.entries(gs.answers)) {
+            roundPoints[pid] = a.points;
+          }
+        }
+        publicGame = {
+          type: 'trivia',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          category: gs.category,
+          difficulty: gs.difficulty,
+          dataSource: gs.dataSource,
+          currentQuestion: gs.currentQuestion,
+          correctIndex: gs.stage === 'question' ? null : gs.correctIndex,
+          answeredPlayerIds: Object.keys(gs.answers),
+          myAnswer: myAns ? { optionIndex: myAns.optionIndex, points: gs.stage === 'question' ? 0 : myAns.points } : null,
+          roundPoints,
+          roundEndsAt: gs.roundEndsAt,
+        };
+      } else if (room.gameState.type === 'imposter') {
+        const gs = room.gameState;
+        const isImposter = gs.imposterId === viewerPlayerId;
+        const showResults = gs.stage === 'results';
+        const voteCounts: Record<string, number> = {};
+        if (showResults) {
+          for (const targetId of Object.values(gs.votes)) {
+            voteCounts[targetId] = (voteCounts[targetId] ?? 0) + 1;
+          }
+        }
+        publicGame = {
+          type: 'imposter',
+          stage: gs.stage,
+          round: gs.round,
+          category: gs.category,
+          isImposter: hostTvMode ? false : isImposter,
+          // Never expose the secret word to the imposter or to TV host screen before results
+          secretWord: showResults ? gs.secretWord : hostTvMode || isImposter ? null : gs.secretWord,
+          imposterId: showResults ? gs.imposterId : null,
+          votedPlayerIds: Object.keys(gs.votes),
+          voteCounts,
+          readyToVote: gs.readyToVote,
+          endsAt: gs.endsAt,
+          eliminatedId: gs.eliminatedId,
+          imposterWon: gs.imposterWon,
+        };
+      } else if (room.gameState.type === 'draw') {
+        const gs = room.gameState;
+        const isDrawer = gs.currentDrawerId === viewerPlayerId;
+        const showWord = isDrawer || gs.stage !== 'drawing';
+        publicGame = {
+          type: 'draw',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          currentDrawerId: gs.currentDrawerId,
+          isDrawer,
+          secretWord: showWord ? gs.secretWord : null,
+          hint: gs.hint,
+          category: gs.category,
+          strokes: gs.strokes,
+          guesses: gs.guesses.slice(-40),
+          correctGuessers: gs.correctGuessers,
+          endsAt: gs.endsAt,
+        };
+      }
+    }
+
+    return {
+      code: room.code,
+      hostPlayerId: room.hostPlayerId,
+      phase: room.phase,
+      selectedGame: room.selectedGame,
+      settings: room.settings,
+      players: room.players.map(({ socketId: _ignoredSocket, sessionToken: _ignoredToken, ...rest }) => rest),
+      gameState: publicGame,
+      serverTime: Date.now(),
+    };
+  }
+}
+
+export const roomManager = new RoomManager();

@@ -1,0 +1,145 @@
+export type Language = 'sv' | 'en';
+export type GameType = 'trivia' | 'imposter' | 'draw';
+export type ArcadeGameType = '2048' | 'reflex' | 'wordle';
+export type RoomPhase = 'lobby' | 'playing' | 'results';
+export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
+export type TriviaCategory =
+  | 'any'
+  | 'general'
+  | 'science'
+  | 'history'
+  | 'geography'
+  | 'entertainment'
+  | 'sports'
+  | 'culture';
+
+export interface Player {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  score: number;
+  connected: boolean;
+  isHost: boolean;
+  isSpectator: boolean;
+  joinedAt: number;
+  lastSeenAt: number;
+  streak: number;
+  stats: {
+    fastAnswers: number;
+    imposterWins: number;
+    drawWins: number;
+    correctGuesses: number;
+  };
+}
+
+export interface DrawStroke {
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  size: number;
+  tool: 'pen' | 'eraser';
+}
+
+export interface GuessMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  isCorrect: boolean;
+  timestamp: number;
+}
+
+export interface PublicTriviaState {
+  type: 'trivia';
+  stage: 'question' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  category: TriviaCategory;
+  difficulty: TriviaDifficulty;
+  dataSource: 'local' | 'api' | 'cache';
+  currentQuestion: {
+    id: string;
+    category: string;
+    difficulty: 'easy' | 'medium' | 'hard';
+    question: string;
+    options: string[];
+    source: 'local' | 'api' | 'cache';
+  } | null;
+  correctIndex: number | null;
+  answeredPlayerIds: string[];
+  myAnswer: { optionIndex: number; points: number } | null;
+  roundPoints: Record<string, number>;
+  roundEndsAt: number;
+}
+
+export interface PublicImposterState {
+  type: 'imposter';
+  stage: 'reveal' | 'discuss' | 'vote' | 'results';
+  round: number;
+  category: string;
+  isImposter: boolean;
+  secretWord: string | null;
+  imposterId: string | null;
+  votedPlayerIds: string[];
+  voteCounts: Record<string, number>;
+  readyToVote: string[];
+  endsAt: number;
+  eliminatedId: string | null;
+  imposterWon: boolean | null;
+}
+
+export interface PublicDrawState {
+  type: 'draw';
+  stage: 'drawing' | 'roundEnd' | 'podium';
+  round: number;
+  totalRounds: number;
+  currentDrawerId: string;
+  isDrawer: boolean;
+  secretWord: string | null;
+  hint: string;
+  category: string;
+  strokes: DrawStroke[];
+  guesses: GuessMessage[];
+  correctGuessers: string[];
+  endsAt: number;
+}
+
+export interface RoomSettings {
+  language: Language;
+  hostIsPlayer: boolean;
+  maxPlayers: number;
+  triviaCategory: TriviaCategory;
+  triviaDifficulty: TriviaDifficulty;
+  triviaRounds: number;
+  drawRoundsPerPlayer: number;
+}
+
+export interface PublicRoomState {
+  code: string;
+  hostPlayerId: string;
+  phase: RoomPhase;
+  selectedGame: GameType;
+  settings: RoomSettings;
+  players: Player[];
+  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | null;
+  serverTime: number;
+}
+
+export interface FloatingReaction {
+  id: string;
+  emoji: string;
+  playerName: string;
+  isSpectator: boolean;
+  x: number;
+}
+
+export type AchievementId =
+  | 'quick_thinker'
+  | 'master_detective'
+  | 'polyglot'
+  | 'artist'
+  | 'tile_master'
+  | 'reflex_pro'
+  | 'word_wizard'
+  | 'daily_streaker';

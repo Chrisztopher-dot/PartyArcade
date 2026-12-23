@@ -1,0 +1,70 @@
+# ==============================================================================
+# Production Compose Override with Automatic HTTPS/TLS (Caddy) & Redis Auth
+# ------------------------------------------------------------------------------
+# Usage:
+#   DOMAIN=partyarcade.example.com \
+#   REDIS_PASSWORD=$(openssl rand -hex 24) \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# For managed AWS Redis with TLS in transit (e.g. ElastiCache), override:
+#   REDIS_URL=rediss://default:STRONG_PASSWORD@your-elasticache-endpoint:6379
+#   REQUIRE_REDIS_TLS=true
+# ==============================================================================
+
+services:
+  redis:
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "256mb"
+      - "--maxmemory-policy"
+      - "allkeys-lru"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in production}"
+      - "--rename-command"
+      - "FLUSHALL"
+      - ""
+      - "--rename-command"
+      - "CONFIG"
+      - ""
+
+  server:
+    environment:
+      NODE_ENV: production
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379}
+      REQUIRE_REDIS_TLS: ${REQUIRE_REDIS_TLS:-false}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://${DOMAIN:?DOMAIN must be set in production}}
+    # Never expose server port directly in production overlay
+    ports: []
+
+  client:
+    # Exposed internally to Caddy only
+    ports: []
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: partyarcade-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in production}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      client:
+        condition: service_healthy
+    networks:
+      - partyarcade_net
+
+volumes:
+  caddy_data:
+  caddy_config:

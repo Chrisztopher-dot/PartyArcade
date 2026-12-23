@@ -1,0 +1,14 @@
+title = "PartyArcade Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore example templates and lockfiles"
+paths = [
+  '''\.env\.example$''',
+  '''infra/terraform\.tfvars\.example$''',
+  '''package-lock\.json$''',
+  '''infra/\.terraform\.lock\.hcl$''',
+  '''scripts/security-check\.mjs$''',
+]

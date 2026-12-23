@@ -1,0 +1,64 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build artifacts
+dist/
+build/
+coverage/
+client/dist/
+server/dist/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit real values!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+secrets/
+credentials.json
+service-account*.json
+aws-exports.js
+
+# Local databases & Redis dumps
+dump.rdb
+*.sqlite
+*.sqlite3
+*.db
+
+# Terraform
+infra/.terraform/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Testing
+playwright-report/
+test-results/
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
