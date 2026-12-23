@@ -25,6 +25,7 @@ import { soundManager } from '../../utils/soundManager';
 import { DrawGuessView } from './DrawGuessView';
 import { ImposterView } from './ImposterView';
 import { MostLikelyView } from './MostLikelyView';
+import { ReactionDuelView } from './ReactionDuelView';
 import { TriviaView } from './TriviaView';
 
 interface PartyLobbyProps {
@@ -49,6 +50,7 @@ interface PartyLobbyProps {
   onImposterReady: () => void;
   onImposterVote: (targetId: string) => void;
   onLikelyVote: (targetId: string) => void;
+  onDuelTap: () => void;
   onSendStroke: (stroke: DrawStroke) => void;
   onUndoStroke: () => void;
   onClearCanvas: () => void;
@@ -101,18 +103,20 @@ export function PartyLobby(props: PartyLobbyProps) {
     : null;
 
   const canStart =
-    (room.selectedGame === 'trivia' && contestants.length >= 1) ||
+    ((room.selectedGame === 'trivia' || room.selectedGame === 'duel') && contestants.length >= 1) ||
     ((room.selectedGame === 'draw' || room.selectedGame === 'likely') && contestants.length >= 2) ||
     (room.selectedGame === 'imposter' && contestants.length >= 3);
 
   const minHint =
     room.selectedGame === 'trivia'
       ? t.party.minPlayersTrivia
-      : room.selectedGame === 'draw'
-        ? t.party.minPlayersDraw
-        : room.selectedGame === 'likely'
-          ? t.party.minPlayersLikely
-          : t.party.minPlayersImposter;
+      : room.selectedGame === 'duel'
+        ? t.party.minPlayersDuel
+        : room.selectedGame === 'draw'
+          ? t.party.minPlayersDraw
+          : room.selectedGame === 'likely'
+            ? t.party.minPlayersLikely
+            : t.party.minPlayersImposter;
 
   return (
     <div className="space-y-5 pb-10">
@@ -206,6 +210,16 @@ export function PartyLobby(props: PartyLobbyProps) {
               isTvHost={isTvHost}
               onVote={props.onLikelyVote}
               onSkipRound={props.onSkipRound}
+              onReturnToLobby={props.onReturnToLobby}
+            />
+          )}
+          {room.gameState.type === 'duel' && (
+            <ReactionDuelView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onTap={props.onDuelTap}
               onReturnToLobby={props.onReturnToLobby}
             />
           )}
@@ -320,10 +334,10 @@ export function PartyLobby(props: PartyLobbyProps) {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {(['trivia', 'imposter', 'draw', 'likely'] as const).map((gameKey) => {
+              {(['trivia', 'imposter', 'draw', 'likely', 'duel'] as const).map((gameKey) => {
                 const selected = room.selectedGame === gameKey;
                 const info = t.home.games[gameKey];
-                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀' };
+                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀', duel: '🏁' };
                 return (
                   <button
                     key={gameKey}

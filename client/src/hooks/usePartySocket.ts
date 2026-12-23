@@ -284,6 +284,11 @@ export function usePartySocket() {
     [emitAck, roomState]
   );
 
+  const submitDuelTap = useCallback(() => {
+    if (!roomState) return;
+    return emitAck('duel:tap', { roomCode: roomState.code });
+  }, [emitAck, roomState]);
+
   const sendDrawStroke = useCallback(
     (stroke: DrawStroke) => {
       if (!roomState || !socketRef.current) return;
@@ -355,6 +360,7 @@ export function usePartySocket() {
     imposterReadyToVote,
     imposterVote,
     submitLikelyVote,
+    submitDuelTap,
     sendDrawStroke,
     sendDrawClear,
     sendDrawUndo,

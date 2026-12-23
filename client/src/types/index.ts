@@ -1,6 +1,6 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely';
-export type ArcadeGameType = '2048' | 'reflex' | 'wordle' | 'memory';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel';
+export type ArcadeGameType = '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'snake' | 'mines';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory =
@@ -117,6 +117,15 @@ export interface PublicLikelyState {
   endsAt: number;
 }
 
+export interface PublicDuelState {
+  type: 'duel';
+  stage: 'wait' | 'go' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  roundWinnerId: string | null;
+  results: Record<string, { falseStart: boolean; ms?: number; points: number }>;
+}
+
 export interface RoomSettings {
   language: Language;
   hostIsPlayer: boolean;
@@ -136,7 +145,7 @@ export interface PublicRoomState {
   settings: RoomSettings;
   players: Player[];
   gamesPlayed: number;
-  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | null;
+  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | PublicDuelState | null;
   serverTime: number;
 }
 

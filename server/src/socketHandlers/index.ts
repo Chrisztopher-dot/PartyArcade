@@ -27,7 +27,14 @@ import {
   UpdateSettingsSchema,
 } from '../schemas.js';
 import { fetchTriviaQuestions } from '../services/triviaService.js';
-import type { DrawGameState, ImposterGameState, LikelyGameState, Room, TriviaGameState } from '../types.js';
+import type {
+  DrawGameState,
+  DuelGameState,
+  ImposterGameState,
+  LikelyGameState,
+  Room,
+  TriviaGameState,
+} from '../types.js';
 import { socketRateLimiter } from './rateLimiter.js';
 
 const TRIVIA_QUESTION_MS = 15_000;
@@ -39,6 +46,8 @@ const DRAW_ROUND_MS = 60_000;
 const DRAW_REVEAL_MS = 5_000;
 const LIKELY_VOTE_MS = 20_000;
 const LIKELY_REVEAL_MS = 5_000;
+const DUEL_REVEAL_MS = 3_800;
+const DUEL_GO_WINDOW_MS = 4_000;
 
 interface SocketMeta {
   roomCode?: string;
@@ -292,6 +301,57 @@ async function advanceLikely(io: Server, roomCode: string): Promise<void> {
   }
 }
 
+async function triggerDuelGo(io: Server, roomCode: string): Promise<void> {
+  const room = await roomManager.getRoom(roomCode);
+  if (!room || !room.gameState || room.gameState.type !== 'duel') return;
+  const gs = room.gameState;
+  if (gs.stage !== 'wait') return;
+
+  gs.stage = 'go';
+  gs.goAt = Date.now();
+  await roomManager.saveRoom(room);
+  emitRoomState(io, room);
+  scheduleRoomTimer(roomCode, DUEL_GO_WINDOW_MS, () => finishDuelRound(io, roomCode));
+}
+
+async function finishDuelRound(io: Server, roomCode: string): Promise<void> {
+  clearRoomTimer(roomCode);
+  const room = await roomManager.getRoom(roomCode);
+  if (!room || !room.gameState || room.gameState.type !== 'duel') return;
+  const gs = room.gameState;
+  if (gs.stage !== 'go') return;
+
+  gs.stage = 'reveal';
+  await roomManager.saveRoom(room);
+  emitRoomState(io, room);
+  scheduleRoomTimer(roomCode, DUEL_REVEAL_MS, () => advanceDuel(io, roomCode));
+}
+
+async function advanceDuel(io: Server, roomCode: string): Promise<void> {
+  clearRoomTimer(roomCode);
+  const room = await roomManager.getRoom(roomCode);
+  if (!room || !room.gameState || room.gameState.type !== 'duel') return;
+  const gs = room.gameState;
+
+  if (gs.round >= gs.totalRounds) {
+    gs.stage = 'podium';
+    room.phase = 'results';
+    await roomManager.saveRoom(room);
+    emitRoomState(io, room);
+    return;
+  }
+
+  gs.round += 1;
+  gs.stage = 'wait';
+  gs.goAt = 0;
+  gs.roundWinnerId = null;
+  gs.results = {};
+  await roomManager.saveRoom(room);
+  emitRoomState(io, room);
+  const delayMs = 2000 + crypto.randomInt(0, 3000);
+  scheduleRoomTimer(roomCode, delayMs, () => triggerDuelGo(io, roomCode));
+}
+
 export function registerSocketHandlers(io: Server): void {
   io.on('connection', (socket: Socket) => {
     const meta: SocketMeta = {};
@@ -456,6 +516,7 @@ export function registerSocketHandlers(io: Server): void {
       const contestants = getActiveContestants(room);
 
       if (game === 'trivia' && contestants.length < 1) return fail(ack, 'NEED_MORE_PLAYERS');
+      if (game === 'duel' && contestants.length < 1) return fail(ack, 'NEED_MORE_PLAYERS');
       if (game === 'imposter' && contestants.length < 3) return fail(ack, 'NEED_3_PLAYERS');
       if ((game === 'draw' || game === 'likely') && contestants.length < 2) return fail(ack, 'NEED_2_PLAYERS');
 
@@ -590,9 +651,66 @@ export function registerSocketHandlers(io: Server): void {
         emitRoomState(io, room);
         scheduleRoomTimer(room.code, LIKELY_VOTE_MS, () => finalizeLikelyVote(io, room.code));
         logger.info({ roomCode: room.code, game, totalRounds: gs.totalRounds }, 'Game started');
+      } else if (game === 'duel') {
+        const gs: DuelGameState = {
+          type: 'duel',
+          stage: 'wait',
+          round: 1,
+          totalRounds: 5,
+          goAt: 0,
+          roundWinnerId: null,
+          results: {},
+        };
+        room.gameState = gs;
+        await roomManager.saveRoom(room);
+        emitRoomState(io, room);
+        const delayMs = 2000 + crypto.randomInt(0, 3000);
+        scheduleRoomTimer(room.code, delayMs, () => triggerDuelGo(io, room.code));
+        logger.info({ roomCode: room.code, game, totalRounds: gs.totalRounds }, 'Game started');
       }
 
       if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    // ---------------- REACTION DUEL ----------------
+    socket.on('duel:tap', async (payload, ack) => {
+      if (!socketRateLimiter.allow(socket.id, 'duel:tap', 8, 2_000)) {
+        return fail(ack, 'RATE_LIMITED');
+      }
+      const parsed = RoomActionSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
+
+      const room = await roomManager.getRoom(parsed.data.roomCode);
+      if (!room || !room.gameState || room.gameState.type !== 'duel') return fail(ack, 'INVALID_STATE');
+      const gs = room.gameState;
+      const player = room.players.find((p) => p.id === meta.playerId);
+      if (!player || player.isSpectator) return fail(ack, 'SPECTATOR');
+      if (gs.results[player.id]) return fail(ack, 'ALREADY_ANSWERED');
+
+      if (gs.stage === 'wait') {
+        gs.results[player.id] = { falseStart: true, points: 0 };
+        await roomManager.saveRoom(room);
+        emitRoomState(io, room);
+        if (typeof ack === 'function') ack({ ok: true, falseStart: true });
+        return;
+      }
+
+      if (gs.stage === 'go') {
+        const ms = Math.max(1, Date.now() - gs.goAt);
+        const orderIndex = Object.values(gs.results).filter((r) => !r.falseStart).length;
+        const points = Math.max(200, Math.round(700 - orderIndex * 150 - Math.min(300, ms / 4)));
+        gs.results[player.id] = { falseStart: false, ms, points };
+        player.score += points;
+        if (!gs.roundWinnerId) gs.roundWinnerId = player.id;
+        await roomManager.saveRoom(room);
+        emitRoomState(io, room);
+
+        const connected = getActiveContestants(room).filter((p) => p.connected);
+        if (connected.length > 0 && connected.every((p) => gs.results[p.id])) {
+          await finishDuelRound(io, room.code);
+        }
+        if (typeof ack === 'function') ack({ ok: true, ms, points });
+      }
     });
 
     // ---------------- MOST LIKELY TO ----------------

@@ -90,6 +90,24 @@ for (const vp of VIEWPORTS) {
       await page.getByRole('button', { name: 'Memorybricka 2', exact: true }).click();
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
+      // Connect Four (Rust/WASM AI)
+      await page.getByRole('button', { name: /Fyra i rad/i }).click();
+      await expect(page.getByRole('application', { name: /Connect Four board/i })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:connect-four`);
+      await page.getByRole('button', { name: 'Column 4' }).first().click();
+      await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+
+      // Neon Snake & Minesweeper
+      await page.getByRole('button', { name: /Neon Snake/i }).click();
+      await expect(page.getByRole('application', { name: /Neon Snake board/i })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:snake`);
+      await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+
+      await page.getByRole('button', { name: /Minröj/i }).click();
+      await expect(page.getByRole('grid', { name: /Minesweeper grid/i })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:minesweeper`);
+      await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+
       // Host Room modal & PartyBox Lobby
       await page.getByTestId('open-host-modal').click();
       await expect(page.getByRole('dialog')).toBeVisible();

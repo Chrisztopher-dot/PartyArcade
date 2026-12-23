@@ -21,6 +21,9 @@ const Game2048 = lazy(() => import('./games/arcade/Game2048').then((m) => ({ def
 const ReflexGame = lazy(() => import('./games/arcade/ReflexGame').then((m) => ({ default: m.ReflexGame })));
 const WordleGame = lazy(() => import('./games/arcade/WordleGame').then((m) => ({ default: m.WordleGame })));
 const MemoryGame = lazy(() => import('./games/arcade/MemoryGame').then((m) => ({ default: m.MemoryGame })));
+const ConnectFourGame = lazy(() => import('./games/arcade/ConnectFourGame').then((m) => ({ default: m.ConnectFourGame })));
+const SnakeGame = lazy(() => import('./games/arcade/SnakeGame').then((m) => ({ default: m.SnakeGame })));
+const MinesweeperGame = lazy(() => import('./games/arcade/MinesweeperGame').then((m) => ({ default: m.MinesweeperGame })));
 const PartyLobby = lazy(() => import('./games/party/PartyLobby').then((m) => ({ default: m.PartyLobby })));
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import type { AchievementId, ArcadeGameType, Language } from './types';
@@ -161,6 +164,7 @@ function PartyArcadeApp() {
             onImposterReady={party.imposterReadyToVote}
             onImposterVote={party.imposterVote}
             onLikelyVote={party.submitLikelyVote}
+            onDuelTap={party.submitDuelTap}
             onSendStroke={party.sendDrawStroke}
             onUndoStroke={party.sendDrawUndo}
             onClearCanvas={party.sendDrawClear}
@@ -177,6 +181,12 @@ function PartyArcadeApp() {
           <WordleGame />
         ) : view === 'memory' ? (
           <MemoryGame />
+        ) : view === 'c4' ? (
+          <ConnectFourGame />
+        ) : view === 'snake' ? (
+          <SnakeGame />
+        ) : view === 'mines' ? (
+          <MinesweeperGame />
         ) : (
           <div className="space-y-10">
             {/* Hero */}
@@ -231,9 +241,9 @@ function PartyArcadeApp() {
                     ))}
                   </ul>
 
-                  <div className="mt-5 grid grid-cols-2 gap-2.5">
-                    {(['trivia', 'imposter', 'draw', 'likely'] as const).map((g) => {
-                      const emoji = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀' }[g];
+                  <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {(['trivia', 'imposter', 'draw', 'likely', 'duel'] as const).map((g) => {
+                      const emoji = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀', duel: '🏁' }[g];
                       return (
                         <div key={g} className="rounded-xl border border-arcade-border bg-arcade-card/60 p-3">
                           <span className="text-xl">{emoji}</span>
@@ -299,6 +309,9 @@ function PartyArcadeApp() {
                         { id: 'reflex' as const, key: 'reflex' as const, icon: '⚡', accent: 'hover:border-arcade-coral' },
                         { id: 'wordle' as const, key: 'wordle' as const, icon: '📝', accent: 'hover:border-arcade-neon' },
                         { id: 'memory' as const, key: 'memory' as const, icon: '🃏', accent: 'hover:border-arcade-purple' },
+                        { id: 'c4' as const, key: 'c4' as const, icon: '🦀', accent: 'hover:border-amber-400' },
+                        { id: 'snake' as const, key: 'snake' as const, icon: '🐍', accent: 'hover:border-arcade-lime' },
+                        { id: 'mines' as const, key: 'mines' as const, icon: '💣', accent: 'hover:border-arcade-coral' },
                       ]
                     ).map((item) => (
                       <button

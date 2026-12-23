@@ -6,6 +6,7 @@ import type {
   Language,
   Player,
   PublicDrawState,
+  PublicDuelState,
   PublicImposterState,
   PublicLikelyState,
   PublicRoomState,
@@ -376,7 +377,7 @@ class RoomManager {
     const isHostViewer = room.hostPlayerId === viewerPlayerId;
     const hostTvMode = isHostViewer && !room.settings.hostIsPlayer;
 
-    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | null = null;
+    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | PublicDuelState | null = null;
 
     if (room.gameState) {
       if (room.gameState.type === 'trivia') {
@@ -467,6 +468,16 @@ class RoomManager {
           voteCounts,
           winnerIds: showResults ? gs.winnerIds : [],
           endsAt: gs.endsAt,
+        };
+      } else if (room.gameState.type === 'duel') {
+        const gs = room.gameState;
+        publicGame = {
+          type: 'duel',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          roundWinnerId: gs.roundWinnerId,
+          results: gs.results,
         };
       }
     }

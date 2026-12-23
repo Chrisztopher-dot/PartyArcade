@@ -35,6 +35,9 @@ dump.rdb
 *.sqlite3
 *.db
 
+# Rust / WASM build cache (compiled .wasm is committed in client/public/wasm/)
+wasm-engine/target/
+
 # Terraform
 infra/.terraform/
 .terraform/

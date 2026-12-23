@@ -118,3 +118,26 @@ jobs:
 
       - name: Validate configuration
         run: terraform validate
+
+  rust-wasm:
+    name: Rust WASM AI Engine
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: wasm-engine
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build WASM binary
+        run: cargo build --release --target wasm32-unknown-unknown
