@@ -9,7 +9,7 @@
 - **Rate Limiting & Throttling:** `express-rate-limit` protects REST endpoints; per-socket sliding-window throttling protects all mutating Socket.io events.
 - **HTTP Hardening:** `helmet` (API), Nginx security headers + CSP + `server_tokens off` + dotfile blocking (client), and `x-powered-by` disabled.
 - **Container Hardening:** `.dockerignore` prevents secrets from entering images; containers run with `no-new-privileges:true`, `cap_drop: [ALL]` on the Node server, read-only filesystem, non-root `node` user, and Redis isolated on the internal Docker network.
-- **AWS / Terraform Hardening:** IMDSv2 enforced (`http_put_response_hop_limit = 1`), encrypted gp3 root volume, least-privilege Security Groups, and keyless access via SSM Session Manager.
+- **AWS / Terraform Hardening:** IMDSv2 enforced (`http_put_response_hop_limit = 1`), encrypted gp3 root volume, least-privilege Security Groups, keyless access via SSM Session Manager, AWS SSM Parameter Store (`SecureString`, `ignore_changes = [value]` in `infra/secrets.tf`), optional ALB TLS 1.3 (`infra/alb_tls.tf`), Caddy Let's Encrypt overlay (`docker-compose.prod.yml`), `REQUIRE_REDIS_TLS=true` (`rediss://`) guard, and keyless GitHub Actions CD via AWS OIDC (`.github/workflows/cd.yml`).
 
 ## Before Pushing to Git (Checklist)
 1. Run `npm run security:check` to verify no secrets exist and `.gitignore` is intact.

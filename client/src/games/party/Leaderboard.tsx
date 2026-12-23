@@ -1,6 +1,8 @@
 import { Crown, Trophy } from 'lucide-react';
+import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { Player } from '../../types';
+import { buildPodiumShareText } from '../../utils/shareText';
 
 interface LeaderboardProps {
   players: Player[];
@@ -53,6 +55,10 @@ export function Leaderboard({ players, roundPoints, isPodium = false }: Leaderbo
               <span className="font-mono font-bold text-arcade-neon">{p.score}</span>
             </div>
           ))}
+        </div>
+
+        <div className="mt-5 flex justify-center">
+          <ShareButton getText={() => buildPodiumShareText(players, t.party.trivia.podiumTitle)} />
         </div>
       </div>
     );

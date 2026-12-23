@@ -195,3 +195,23 @@ export function getReflexSpawnInterval(elapsedSeconds: number): number {
   const progress = Math.min(1, Math.max(0, elapsedSeconds / 30));
   return Math.round(1150 - progress * 670);
 }
+
+// ============================================================================
+// MEMORY MATCH BOARD GENERATOR
+// ============================================================================
+export const MEMORY_SYMBOLS = ['🚀', '🎮', '⚡', '🔥', '🎧', '🌟', '👾', '🏆'];
+
+export interface MemoryCard {
+  id: number;
+  symbol: string;
+}
+
+export function createMemoryDeck(seed?: number): MemoryCard[] {
+  const rng = seed !== undefined ? createSeededRng(seed) : Math.random;
+  const deck = [...MEMORY_SYMBOLS, ...MEMORY_SYMBOLS];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck.map((symbol, id) => ({ id, symbol }));
+}

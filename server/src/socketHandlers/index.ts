@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
+import { MOST_LIKELY_PROMPTS } from '../data/likelyPrompts.js';
 import { buildWordHint } from '../data/wordLists.js';
 import { getRemoteContentPack } from '../services/contentPackService.js';
-import { pickFreshDrawWord, pickFreshImposterWord } from '../services/contentRotation.js';
+import { pickFreshDrawWord, pickFreshImposterWord, pickFreshItems } from '../services/contentRotation.js';
 import { logger } from '../logger.js';
 import {
   calculateDrawGuessPoints,
@@ -24,7 +25,7 @@ import {
   UpdateSettingsSchema,
 } from '../schemas.js';
 import { fetchTriviaQuestions } from '../services/triviaService.js';
-import type { DrawGameState, ImposterGameState, Room, TriviaGameState } from '../types.js';
+import type { DrawGameState, ImposterGameState, LikelyGameState, Room, TriviaGameState } from '../types.js';
 import { socketRateLimiter } from './rateLimiter.js';
 
 const TRIVIA_QUESTION_MS = 15_000;
@@ -34,6 +35,8 @@ const IMPOSTER_DISCUSS_MS = 90_000;
 const IMPOSTER_VOTE_MS = 30_000;
 const DRAW_ROUND_MS = 60_000;
 const DRAW_REVEAL_MS = 5_000;
+const LIKELY_VOTE_MS = 20_000;
+const LIKELY_REVEAL_MS = 5_000;
 
 interface SocketMeta {
   roomCode?: string;
@@ -246,6 +249,72 @@ async function advanceDraw(io: Server, roomCode: string): Promise<void> {
   }
 }
 
+async function finalizeLikelyVote(io: Server, roomCode: string): Promise<void> {
+  clearRoomTimer(roomCode);
+  const room = await roomManager.getRoom(roomCode);
+  if (!room || !room.gameState || room.gameState.type !== 'likely') return;
+  const gs = room.gameState;
+  if (gs.stage !== 'vote') return;
+
+  const counts = new Map<string, number>();
+  for (const targetId of Object.values(gs.votes)) {
+    counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+  }
+  let maxVotes = 0;
+  for (const c of counts.values()) {
+    if (c > maxVotes) maxVotes = c;
+  }
+  const winners = maxVotes > 0 ? [...counts.entries()].filter(([, c]) => c === maxVotes).map(([id]) => id) : [];
+
+  for (const p of getActiveContestants(room)) {
+    if (winners.includes(p.id)) {
+      p.score += 300;
+    } else if (gs.votes[p.id] && winners.includes(gs.votes[p.id])) {
+      p.score += 100; // Bonus for matching the room consensus
+    }
+  }
+
+  gs.winnerIds = winners;
+  gs.stage = 'reveal';
+  gs.endsAt = Date.now() + LIKELY_REVEAL_MS;
+  await roomManager.saveRoom(room);
+  emitRoomState(io, room);
+  scheduleRoomTimer(roomCode, LIKELY_REVEAL_MS, () => advanceLikely(io, roomCode));
+}
+
+async function advanceLikely(io: Server, roomCode: string): Promise<void> {
+  clearRoomTimer(roomCode);
+  const room = await roomManager.getRoom(roomCode);
+  if (!room || !room.gameState || room.gameState.type !== 'likely') return;
+  const gs = room.gameState;
+
+  if (gs.stage === 'vote') {
+    await finalizeLikelyVote(io, roomCode);
+    return;
+  }
+
+  if (gs.stage === 'reveal') {
+    if (gs.round >= gs.totalRounds) {
+      gs.stage = 'podium';
+      gs.endsAt = 0;
+      room.phase = 'results';
+      await roomManager.saveRoom(room);
+      emitRoomState(io, room);
+      return;
+    }
+
+    gs.round += 1;
+    gs.stage = 'vote';
+    gs.currentPrompt = gs.prompts[gs.round - 1];
+    gs.votes = {};
+    gs.winnerIds = [];
+    gs.endsAt = Date.now() + LIKELY_VOTE_MS;
+    await roomManager.saveRoom(room);
+    emitRoomState(io, room);
+    scheduleRoomTimer(roomCode, LIKELY_VOTE_MS, () => finalizeLikelyVote(io, roomCode));
+  }
+}
+
 export function registerSocketHandlers(io: Server): void {
   io.on('connection', (socket: Socket) => {
     const meta: SocketMeta = {};
@@ -411,15 +480,18 @@ export function registerSocketHandlers(io: Server): void {
 
       if (game === 'trivia' && contestants.length < 1) return fail(ack, 'NEED_MORE_PLAYERS');
       if (game === 'imposter' && contestants.length < 3) return fail(ack, 'NEED_3_PLAYERS');
-      if (game === 'draw' && contestants.length < 2) return fail(ack, 'NEED_2_PLAYERS');
+      if ((game === 'draw' || game === 'likely') && contestants.length < 2) return fail(ack, 'NEED_2_PLAYERS');
 
       room.selectedGame = game;
       room.phase = 'playing';
+      room.gamesPlayed = (room.gamesPlayed ?? 0) + 1;
 
-      // Reset round scores cleanly on a new game start
-      for (const p of contestants) {
-        p.score = 0;
-        p.streak = 0;
+      // Tournament mode preserves cumulative player scores across games!
+      if (!room.settings.tournamentMode) {
+        for (const p of contestants) {
+          p.score = 0;
+          p.streak = 0;
+        }
       }
 
       if (game === 'trivia') {
@@ -518,6 +590,59 @@ export function registerSocketHandlers(io: Server): void {
         emitRoomState(io, room);
         scheduleRoomTimer(room.code, DRAW_ROUND_MS, () => advanceDraw(io, room.code));
         logger.info({ roomCode: room.code, game, totalRounds }, 'Game started');
+      } else if (game === 'likely') {
+        const { items: prompts } = await pickFreshItems({
+          scopeKey: `seen:likely:${room.code}:${room.settings.language}`,
+          pool: MOST_LIKELY_PROMPTS[room.settings.language],
+          getId: (p) => p,
+          amount: 5,
+        });
+        const gs: LikelyGameState = {
+          type: 'likely',
+          stage: 'vote',
+          round: 1,
+          totalRounds: prompts.length,
+          prompts,
+          currentPrompt: prompts[0],
+          votes: {},
+          winnerIds: [],
+          endsAt: Date.now() + LIKELY_VOTE_MS,
+        };
+        room.gameState = gs;
+        await roomManager.saveRoom(room);
+        emitRoomState(io, room);
+        scheduleRoomTimer(room.code, LIKELY_VOTE_MS, () => finalizeLikelyVote(io, room.code));
+        logger.info({ roomCode: room.code, game, totalRounds: gs.totalRounds }, 'Game started');
+      }
+
+      if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    // ---------------- MOST LIKELY TO ----------------
+    socket.on('likely:vote', async (payload, ack) => {
+      if (!socketRateLimiter.allow(socket.id, 'likely:vote', 6, 5_000)) {
+        return fail(ack, 'RATE_LIMITED');
+      }
+      const parsed = ImposterVoteSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
+
+      const room = await roomManager.getRoom(parsed.data.roomCode);
+      if (!room || !room.gameState || room.gameState.type !== 'likely') return fail(ack, 'INVALID_STATE');
+      const gs = room.gameState;
+      if (gs.stage !== 'vote') return fail(ack, 'VOTING_CLOSED');
+
+      const voter = room.players.find((p) => p.id === meta.playerId);
+      if (!voter || voter.isSpectator) return fail(ack, 'SPECTATOR');
+      const targetExists = getActiveContestants(room).some((p) => p.id === parsed.data.targetPlayerId);
+      if (!targetExists) return fail(ack, 'INVALID_TARGET');
+
+      gs.votes[voter.id] = parsed.data.targetPlayerId;
+      await roomManager.saveRoom(room);
+      emitRoomState(io, room);
+
+      const connected = getActiveContestants(room).filter((p) => p.connected);
+      if (connected.length > 0 && connected.every((p) => gs.votes[p.id])) {
+        await finalizeLikelyVote(io, room.code);
       }
 
       if (typeof ack === 'function') ack({ ok: true });

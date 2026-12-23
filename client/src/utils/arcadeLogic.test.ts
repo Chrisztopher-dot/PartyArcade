@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateReflexHitScore,
   canMove2048,
+  createMemoryDeck,
   evaluateWordGuess,
   getReflexSpawnInterval,
   init2048Board,
+  MEMORY_SYMBOLS,
   move2048,
   slideRowLeft,
 } from './arcadeLogic';
 import { createSeededRng, getTodayKey, hashSeed, pickDailyIndex } from './dailySeed';
+import { build2048ShareText, buildWordleShareText } from './shareText';
 
 describe('2048 logic', () => {
   it('slides and merges pairs accurately without double-merging', () => {
@@ -149,5 +152,41 @@ describe('Reflex scoring & pacing', () => {
   it('accelerates spawn interval over 30 seconds', () => {
     expect(getReflexSpawnInterval(0)).toBeGreaterThan(getReflexSpawnInterval(15));
     expect(getReflexSpawnInterval(15)).toBeGreaterThan(getReflexSpawnInterval(30));
+  });
+});
+
+describe('Memory deck & share helpers', () => {
+  it('builds a deterministic 16-card deck containing 8 pairs', () => {
+    const seed = hashSeed('memory:2026-12-23');
+    const a = createMemoryDeck(seed);
+    const b = createMemoryDeck(seed);
+    expect(a).toEqual(b);
+    expect(a.length).toBe(MEMORY_SYMBOLS.length * 2);
+
+    const counts = new Map<string, number>();
+    for (const c of a) counts.set(c.symbol, (counts.get(c.symbol) ?? 0) + 1);
+    for (const sym of MEMORY_SYMBOLS) expect(counts.get(sym)).toBe(2);
+  });
+
+  it('formats emoji share strings for Word Puzzle and 2048', () => {
+    const wordle = buildWordleShareText({
+      guesses: ['CRANE', 'APPLE'],
+      target: 'APPLE',
+      won: true,
+      lang: 'en',
+      isDaily: true,
+      dateKey: '2026-12-23',
+    });
+    expect(wordle).toContain('2/6');
+    expect(wordle).toContain('🟩🟩🟩🟩🟩');
+
+    const g2048 = build2048ShareText({
+      score: 1240,
+      maxTile: 256,
+      moves: 88,
+      isDaily: true,
+    });
+    expect(g2048).toContain('1240');
+    expect(g2048).toContain('256');
   });
 });

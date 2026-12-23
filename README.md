@@ -13,7 +13,11 @@
 
 A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multiplayer rooms** (**PartyBox**) with **offline-ready singleplayer classics** (**Pocket Arcade**), engineered with containerization, Redis-backed horizontal scaling, HTTPS/TLS production overlays, AWS Terraform IaC, automated secret scanning, and full E2E QA across mobile, tablet, and desktop.
 
-> **Live Demo / Screenshots:** _Add your deployed URL and screenshots/GIFs here once hosted._
+> **Screenshots**
+>
+> | Home & Dual Modes | PartyBox Lobby (QR + Tournament) | Mobile Word Puzzle (SV) |
+> | :---: | :---: | :---: |
+> | ![PartyArcade Home](docs/screenshots/home-desktop.png) | ![PartyBox Lobby](docs/screenshots/partybox-lobby.png) | ![Mobile Word Puzzle](docs/screenshots/mobile-word-puzzle.png) |
 
 ---
 
@@ -30,11 +34,14 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
   1. **Quick Quiz (Trivia):** 15s timer, speed-based scoring, leaderboard & podium. Supports a **rolling Open Trivia DB pool** (up to 150 unique questions cached in Redis) + local curated JSON fallback (36+ questions per language) + optional `CONTENT_FEED_URL` remote packs
   2. **Imposter:** Social deduction where one player doesn't know the secret word — role reveal, discussion timer, and voting
   3. **Draw & Guess:** Real-time normalized HTML5 Canvas stroke sync with colors, brush size, eraser, clear, and spoiler-free guess feed
+  4. **Most Likely To ("Vem i rummet?"):** Simultaneous secret voting on funny prompts with animated vote breakdown bars and consensus bonus points
+- **Tournament Mode:** Toggle cumulative scoring in the lobby to chain multiple PartyBox games into a single championship!
 
 ### Pocket Arcade (Singleplayer, Offline PWA)
-1. **2048:** Arrow keys, WASD, swipe & accessible buttons, highscores, and **Daily Challenge** seeded board
+1. **2048:** Arrow keys, WASD, swipe & accessible buttons, highscores, emoji result share, and **Daily Challenge** seeded board
 2. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
-3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, stats, and Daily Challenge streaks
+3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, emoji share grid (`🟩🟨⬛🟩🟩`), stats, and Daily Challenge streaks
+4. **Memory Match:** 16-card neon pair game with move counter, timer, best moves, emoji share, and **Daily Challenge** seeded deck
 
 ### Platform & Security Highlights
 - **Full i18n (`SV` / `EN`)** with persistent header switcher and localized trivia categories
@@ -140,6 +147,7 @@ terraform validate
 - **v1.2 — Fresh Content Rotation:** Implemented Redis-backed 7-day anti-repetition (`contentRotation.ts`), rolling OpenTDB question pool (up to 150 unique questions), optional HTTPS remote content packs (`CONTENT_FEED_URL`), `GET /api/content/status`, Word Puzzle Free Play anti-repetition, and [docs/content-updates.md](docs/content-updates.md).
 - **v1.3 — Cross-Device QA & Responsive Polish:** Added Playwright responsive QA suite across smartphone (`390×844`), tablet (`768×1024`), and desktop (`1440×900`). Fixed mobile header mute clipping, instant 2048 tile rendering, non-blocking achievement toast positioning, translated Swedish trivia categories, safe-area insets, and scrollable modals.
 - **v1.4 — Major Stack Upgrades & Production TLS:** Upgraded to **React 19.3**, **Express 5.3**, **Tailwind CSS 4.3**, **Framer Motion 15**, **Lucide React 1**, **Vite PWA 2.0**, **Vitest 5.1**, **Zod 4.6**, `node:22-alpine`, and Terraform `1.15.8`. Achieved **0 npm audit vulnerabilities** across all 628 packages. Added Caddy TLS overlay (`docker-compose.prod.yml`), AWS ALB TLS 1.3 (`infra/alb_tls.tf`), AWS SSM Parameter Store (`infra/secrets.tf`), and `REQUIRE_REDIS_TLS` enforcement.
+- **v1.5 — New Games, Tournament Mode, Code-Splitting & Verified Docker Stack:** Added **Most Likely To ("Vem i rummet?")** party game, **Memory Match** offline arcade game (with Daily Challenge), **Tournament Mode** (cumulative scores across games), emoji **Share Result** buttons (`Word Puzzle`, `2048`, `Memory`, `Podium`), Vite **code-splitting** (`552 kB → 258 kB` initial chunk, zero warnings), starter remote feed (`docs/content-feed.json`), keyless **AWS OIDC CD workflow** (`.github/workflows/cd.yml`), `render.yaml` Blueprint, and real screenshots. Verified **`docker compose up --build`** end-to-end with Redis 7 adapter (`redis: { connected: true }`), fixing `client/tsconfig.json` test exclusion and Docker Redis URL override. Synced `infra/secrets.tf` with `content_feed_url` & `require_redis_tls`.
 
 ---
 

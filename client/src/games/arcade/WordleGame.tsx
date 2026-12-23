@@ -1,5 +1,6 @@
 import { Calendar, Delete, Flame, RotateCcw, Trophy } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ShareButton } from '../../components/ShareButton';
 import { KEYBOARD_ROWS, WORDLE_WORDS } from '../../data/wordleWords';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { Language } from '../../types';
@@ -10,6 +11,7 @@ import {
   type LetterStatus,
 } from '../../utils/arcadeLogic';
 import { getTodayKey, pickDailyIndex } from '../../utils/dailySeed';
+import { buildWordleShareText } from '../../utils/shareText';
 import { soundManager } from '../../utils/soundManager';
 import {
   getStreak,
@@ -341,13 +343,27 @@ export function WordleGame() {
             {status === 'won' ? t.arcade.wordle.win : `${t.arcade.wordle.lose} ${target}`}
           </p>
           {dailyDone && <p className="mt-1 text-xs text-slate-300">{t.arcade.wordle.dailyDone}</p>}
-          <button
-            onClick={() => resetGame(dictLang, false)}
-            className="btn-primary mt-3 py-2 text-sm"
-          >
-            <RotateCcw className="h-4 w-4" />
-            {t.arcade.freePlay}
-          </button>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <ShareButton
+              getText={() =>
+                buildWordleShareText({
+                  guesses,
+                  target,
+                  won: status === 'won',
+                  lang: dictLang,
+                  isDaily: dailyMode,
+                  dateKey: getTodayKey(),
+                })
+              }
+            />
+            <button
+              onClick={() => resetGame(dictLang, false)}
+              className="btn-primary py-2 text-sm"
+            >
+              <RotateCcw className="h-4 w-4" />
+              {t.arcade.freePlay}
+            </button>
+          </div>
         </div>
       )}
 

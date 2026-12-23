@@ -1,0 +1,54 @@
+name: CD (AWS OIDC Deploy)
+
+# Uses OpenID Connect (OIDC) — ZERO static AWS access keys in GitHub Secrets!
+# Required repository variables/secrets once AWS is bootstrapped:
+#   vars.AWS_REGION         (e.g. eu-north-1)
+#   vars.EC2_INSTANCE_ID    (from `terraform output app_instance_id`)
+#   vars.APP_DOMAIN         (e.g. partyarcade.example.com)
+#   secrets.AWS_DEPLOY_ROLE_ARN (IAM role trusting token.actions.githubusercontent.com)
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: prod
+        type: choice
+        options:
+          - prod
+          - staging
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy via AWS SSM (Keyless OIDC)
+    runs-on: ubuntu-latest
+    if: vars.EC2_INSTANCE_ID != ''
+
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+
+      - name: Trigger rolling Docker Compose deploy over SSM
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          DEPLOY_ENV: ${{ inputs.environment || 'prod' }}
+        run: |
+          aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "PartyArcade CD deploy ($DEPLOY_ENV)" \
+            --parameters 'commands=[
+              "set -euo pipefail",
+              "cd /opt/partyarcade",
+              "git fetch origin main && git checkout main && git pull --ff-only origin main",
+              "DOMAIN='"$APP_DOMAIN"' docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build",
+              "docker image prune -f"
+            ]'

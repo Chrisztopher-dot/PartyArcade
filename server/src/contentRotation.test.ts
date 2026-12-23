@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { normalizeRemotePack } from './services/contentPackService.js';
 import { selectFreshFromPool } from './services/contentRotation.js';
@@ -82,5 +84,14 @@ describe('Content rotation & anti-repetition', () => {
     const set1 = new Set(round1.questions.map((q) => q.question));
     const overlap = round2.questions.filter((q) => set1.has(q.question));
     expect(overlap.length).toBe(0);
+  });
+
+  it('validates the shipped docs/content-feed.json schema', () => {
+    const feedPath = path.resolve(process.cwd(), 'docs/content-feed.json');
+    const raw = JSON.parse(fs.readFileSync(feedPath, 'utf8'));
+    const normalized = normalizeRemotePack(raw);
+    expect(normalized).not.toBeNull();
+    expect(normalized!.trivia.sv.length).toBeGreaterThanOrEqual(3);
+    expect(normalized!.trivia.en.length).toBeGreaterThanOrEqual(3);
   });
 });

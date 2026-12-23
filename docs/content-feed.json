@@ -1,0 +1,74 @@
+{
+  "version": "2026-12-23",
+  "updatedAt": "2026-12-23T15:00:00Z",
+  "trivia": [
+    {
+      "id": "feed-sv-1",
+      "language": "sv",
+      "category": "culture",
+      "difficulty": "medium",
+      "question": "Vilken svensk stad arrangerar årligen Bokmässan?",
+      "options": ["Malmö", "Göteborg", "Uppsala", "Lund"],
+      "correctIndex": 1
+    },
+    {
+      "id": "feed-sv-2",
+      "language": "sv",
+      "category": "science",
+      "difficulty": "easy",
+      "question": "Vad heter Sveriges största sötvattenlevande rovfisk?",
+      "options": ["Abborre", "Gädda", "Röding", "Harr"],
+      "correctIndex": 1
+    },
+    {
+      "id": "feed-sv-3",
+      "language": "sv",
+      "category": "geography",
+      "difficulty": "medium",
+      "question": "Vilken svensk bro förbinder Malmö med Köpenhamn?",
+      "options": ["Höga Kusten-bron", "Ölandsbron", "Öresundsbron", "Uddevallabron"],
+      "correctIndex": 2
+    },
+    {
+      "id": "feed-en-1",
+      "language": "en",
+      "category": "science",
+      "difficulty": "medium",
+      "question": "Which HTTP header prevents browsers from MIME-sniffing a response away from the declared content-type?",
+      "options": ["X-Frame-Options", "X-Content-Type-Options", "Cache-Control", "Accept-Encoding"],
+      "correctIndex": 1
+    },
+    {
+      "id": "feed-en-2",
+      "language": "en",
+      "category": "culture",
+      "difficulty": "easy",
+      "question": "Which Nordic concept refers to taking a slow coffee break with something sweet?",
+      "options": ["Hygge", "Sisu", "Fika", "Lagom"],
+      "correctIndex": 2
+    },
+    {
+      "id": "feed-en-3",
+      "language": "en",
+      "category": "entertainment",
+      "difficulty": "medium",
+      "question": "Which classic puzzle game lets you merge numbered tiles to reach 2048?",
+      "options": ["Tetris", "2048", "Sudoku", "Minesweeper"],
+      "correctIndex": 1
+    }
+  ],
+  "imposterWords": [
+    { "language": "sv", "category": "Vinter", "word": "Isbana" },
+    { "language": "sv", "category": "Vinter", "word": "Pulka" },
+    { "language": "sv", "category": "Resor", "word": "Fjällstuga" },
+    { "language": "en", "category": "Winter", "word": "Snowboard" },
+    { "language": "en", "category": "Winter", "word": "Hot Cocoa" },
+    { "language": "en", "category": "Travel", "word": "Lighthouse" }
+  ],
+  "drawWords": [
+    { "language": "sv", "category": "Vinter", "word": "Snögubbe" },
+    { "language": "sv", "category": "Rymden", "word": "Teleskop" },
+    { "language": "en", "category": "Winter", "word": "Snowman" },
+    { "language": "en", "category": "Space", "word": "Telescope" }
+  ]
+}

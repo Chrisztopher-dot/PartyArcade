@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, Flame, RotateCcw, Trophy } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
 import { unlockAchievement } from '../../utils/achievements';
 import {
@@ -12,6 +13,7 @@ import {
   type Grid,
 } from '../../utils/arcadeLogic';
 import { getTodayKey, hashSeed } from '../../utils/dailySeed';
+import { build2048ShareText } from '../../utils/shareText';
 import { soundManager } from '../../utils/soundManager';
 import { getStreak, readJson, recordDailyCompletion, writeJson } from '../../utils/storage';
 
@@ -228,7 +230,17 @@ export function Game2048() {
             <p className="mt-1 font-mono text-lg text-arcade-blue">
               {t.app.score}: {score} · {t.arcade.g2048.moves}: {moves}
             </p>
-            <div className="mt-5 flex gap-2.5">
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              <ShareButton
+                getText={() =>
+                  build2048ShareText({
+                    score,
+                    maxTile: getMaxTile(grid),
+                    moves,
+                    isDaily: dailyMode,
+                  })
+                }
+              />
               {won && !gameOver && (
                 <button onClick={() => setKeepPlaying(true)} className="btn-lime">
                   {t.arcade.g2048.keepPlaying}

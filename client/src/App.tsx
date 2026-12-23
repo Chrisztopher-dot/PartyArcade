@@ -10,15 +10,18 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AchievementsModal } from './components/AchievementsModal';
 import { Header } from './components/Header';
 import { HostRoomModal, JoinRoomModal } from './components/RoomModals';
-import { Game2048 } from './games/arcade/Game2048';
-import { ReflexGame } from './games/arcade/ReflexGame';
-import { WordleGame } from './games/arcade/WordleGame';
-import { PartyLobby } from './games/party/PartyLobby';
 import { usePartySocket } from './hooks/usePartySocket';
+
+// Code-split heavy game views for faster initial mobile load
+const Game2048 = lazy(() => import('./games/arcade/Game2048').then((m) => ({ default: m.Game2048 })));
+const ReflexGame = lazy(() => import('./games/arcade/ReflexGame').then((m) => ({ default: m.ReflexGame })));
+const WordleGame = lazy(() => import('./games/arcade/WordleGame').then((m) => ({ default: m.WordleGame })));
+const MemoryGame = lazy(() => import('./games/arcade/MemoryGame').then((m) => ({ default: m.MemoryGame })));
+const PartyLobby = lazy(() => import('./games/party/PartyLobby').then((m) => ({ default: m.PartyLobby })));
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import type { AchievementId, ArcadeGameType, Language } from './types';
 import {
@@ -135,6 +138,7 @@ function PartyArcadeApp() {
       )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
+        <Suspense fallback={<div className="py-20 text-center text-sm font-semibold text-slate-400">{t.app.loading}</div>}>
         {inPartyRoom && party.roomState && party.playerId ? (
           <PartyLobby
             room={party.roomState}
@@ -148,6 +152,7 @@ function PartyArcadeApp() {
             onTriviaAnswer={party.submitTriviaAnswer}
             onImposterReady={party.imposterReadyToVote}
             onImposterVote={party.imposterVote}
+            onLikelyVote={party.submitLikelyVote}
             onSendStroke={party.sendDrawStroke}
             onClearCanvas={party.sendDrawClear}
             onSubmitGuess={party.submitDrawGuess}
@@ -161,6 +166,8 @@ function PartyArcadeApp() {
           <ReflexGame />
         ) : view === 'wordle' ? (
           <WordleGame />
+        ) : view === 'memory' ? (
+          <MemoryGame />
         ) : (
           <div className="space-y-10">
             {/* Hero */}
@@ -215,9 +222,9 @@ function PartyArcadeApp() {
                     ))}
                   </ul>
 
-                  <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    {(['trivia', 'imposter', 'draw'] as const).map((g) => {
-                      const emoji = { trivia: '⚡', imposter: '🕵️', draw: '🎨' }[g];
+                  <div className="mt-5 grid grid-cols-2 gap-2.5">
+                    {(['trivia', 'imposter', 'draw', 'likely'] as const).map((g) => {
+                      const emoji = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀' }[g];
                       return (
                         <div key={g} className="rounded-xl border border-arcade-border bg-arcade-card/60 p-3">
                           <span className="text-xl">{emoji}</span>
@@ -282,6 +289,7 @@ function PartyArcadeApp() {
                         { id: '2048' as const, key: 'g2048' as const, icon: '🧩', accent: 'hover:border-arcade-blue' },
                         { id: 'reflex' as const, key: 'reflex' as const, icon: '⚡', accent: 'hover:border-arcade-coral' },
                         { id: 'wordle' as const, key: 'wordle' as const, icon: '📝', accent: 'hover:border-arcade-neon' },
+                        { id: 'memory' as const, key: 'memory' as const, icon: '🃏', accent: 'hover:border-arcade-purple' },
                       ]
                     ).map((item) => (
                       <button
@@ -314,6 +322,7 @@ function PartyArcadeApp() {
             </div>
           </div>
         )}
+        </Suspense>
       </main>
 
       <HostRoomModal

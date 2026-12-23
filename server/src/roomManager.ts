@@ -7,6 +7,7 @@ import type {
   Player,
   PublicDrawState,
   PublicImposterState,
+  PublicLikelyState,
   PublicRoomState,
   PublicTriviaState,
   Room,
@@ -142,6 +143,7 @@ class RoomManager {
       settings: {
         language: params.language,
         hostIsPlayer: params.hostIsPlayer,
+        tournamentMode: false,
         maxPlayers: 8,
         triviaCategory: 'any',
         triviaDifficulty: 'any',
@@ -149,6 +151,7 @@ class RoomManager {
         drawRoundsPerPlayer: 1,
       },
       players: [hostPlayer],
+      gamesPlayed: 0,
       gameState: null,
       createdAt: now,
       updatedAt: now,
@@ -261,6 +264,7 @@ class RoomManager {
     updates: Partial<{
       language: Language;
       selectedGame: GameType;
+      tournamentMode: boolean;
       triviaCategory: TriviaCategory;
       triviaDifficulty: TriviaDifficulty;
       triviaRounds: number;
@@ -272,6 +276,7 @@ class RoomManager {
 
     if (updates.language) room.settings.language = updates.language;
     if (updates.selectedGame) room.selectedGame = updates.selectedGame;
+    if (typeof updates.tournamentMode === 'boolean') room.settings.tournamentMode = updates.tournamentMode;
     if (updates.triviaCategory) room.settings.triviaCategory = updates.triviaCategory;
     if (updates.triviaDifficulty) room.settings.triviaDifficulty = updates.triviaDifficulty;
     if (updates.triviaRounds) room.settings.triviaRounds = updates.triviaRounds;
@@ -286,7 +291,7 @@ class RoomManager {
     const isHostViewer = room.hostPlayerId === viewerPlayerId;
     const hostTvMode = isHostViewer && !room.settings.hostIsPlayer;
 
-    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | null = null;
+    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | null = null;
 
     if (room.gameState) {
       if (room.gameState.type === 'trivia') {
@@ -358,6 +363,26 @@ class RoomManager {
           correctGuessers: gs.correctGuessers,
           endsAt: gs.endsAt,
         };
+      } else if (room.gameState.type === 'likely') {
+        const gs = room.gameState;
+        const showResults = gs.stage !== 'vote';
+        const voteCounts: Record<string, number> = {};
+        if (showResults) {
+          for (const targetId of Object.values(gs.votes)) {
+            voteCounts[targetId] = (voteCounts[targetId] ?? 0) + 1;
+          }
+        }
+        publicGame = {
+          type: 'likely',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          prompt: gs.currentPrompt,
+          votedPlayerIds: Object.keys(gs.votes),
+          voteCounts,
+          winnerIds: showResults ? gs.winnerIds : [],
+          endsAt: gs.endsAt,
+        };
       }
     }
 
@@ -368,6 +393,7 @@ class RoomManager {
       selectedGame: room.selectedGame,
       settings: room.settings,
       players: room.players.map(({ socketId: _ignoredSocket, sessionToken: _ignoredToken, ...rest }) => rest),
+      gamesPlayed: room.gamesPlayed ?? 0,
       gameState: publicGame,
       serverTime: Date.now(),
     };

@@ -30,7 +30,7 @@ services:
       NODE_ENV: production
       PORT: 3001
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080,http://localhost:5173}
       TRIVIA_API_URL: ${TRIVIA_API_URL:-https://opentdb.com/api.php}
       TRIVIA_CACHE_TTL_SECONDS: ${TRIVIA_CACHE_TTL_SECONDS:-3600}

@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createAdapter } from '@socket.io/redis-adapter';
 import cors from 'cors';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { Server } from 'socket.io';
