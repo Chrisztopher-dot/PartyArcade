@@ -1,4 +1,6 @@
-# PartyArcade — Portfolio & Cloud Edition
+# PartyArcade
+
+**Real-time Multiplayer & Offline Arcade Platform**
 
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-blue?logo=github-actions)](.github/workflows/ci.yml)
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)

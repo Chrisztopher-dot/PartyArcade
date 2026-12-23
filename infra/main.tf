@@ -4,7 +4,7 @@
 # Architecture notes for production scaling:
 #   - This config provisions a VPC with BOTH a public subnet (web/edge) and a
 #     private subnet (ready for Amazon ElastiCache Redis & ECS Fargate tasks).
-#   - For portfolio/low-cost hosting, a single hardened EC2 host runs the
+#   - For low-cost single-node hosting, a single hardened EC2 host runs the
 #     docker-compose.yml stack behind least-privilege Security Groups.
 #   - No SSH keys required: IAM role attaches AmazonSSMManagedInstanceCore so
 #     operators connect via AWS Systems Manager Session Manager and pull
