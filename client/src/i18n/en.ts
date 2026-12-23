@@ -22,6 +22,7 @@ export const en = {
     playAgain: 'Play Again',
     returnToLobby: 'Back to Lobby',
     seconds: 's',
+    undo: 'Undo',
   },
   home: {
     heroEyebrow: 'DUAL-MODE ARCADE PLATFORM',
@@ -184,6 +185,9 @@ export const en = {
     },
     leaderboard: 'Leaderboard',
     leaveRoom: 'Leave Room',
+    kickPlayer: 'Kick',
+    kickedNotice: 'You were removed from the room by the host.',
+    skipRound: 'Next / Reveal',
     sendReaction: 'React',
   },
   arcade: {

@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Database, Radio, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Database, FastForward, Radio, XCircle } from 'lucide-react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicRoomState, PublicTriviaState } from '../../types';
@@ -19,6 +19,7 @@ interface TriviaViewProps {
   playerId: string;
   isTvHost: boolean;
   onAnswer: (index: number) => void;
+  onSkipRound: () => void;
   onReturnToLobby: () => void;
 }
 
@@ -28,6 +29,7 @@ export function TriviaView({
   playerId,
   isTvHost,
   onAnswer,
+  onSkipRound,
   onReturnToLobby,
 }: TriviaViewProps) {
   const { t } = useI18n();
@@ -171,6 +173,15 @@ export function TriviaView({
 
       {game.stage === 'reveal' && (
         <Leaderboard players={room.players} roundPoints={game.roundPoints} />
+      )}
+
+      {isHost && (
+        <div className="flex justify-center pt-1">
+          <button onClick={onSkipRound} className="btn-ghost text-xs">
+            <FastForward className="h-3.5 w-3.5 text-arcade-blue" />
+            {t.party.skipRound}
+          </button>
+        </div>
       )}
     </div>
   );

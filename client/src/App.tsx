@@ -131,6 +131,12 @@ function PartyArcadeApp() {
         </div>
       )}
 
+      {party.error === 'KICKED' && !inPartyRoom && (
+        <div className="bg-arcade-coral/15 border-b border-arcade-coral/40 py-2 text-center text-xs font-semibold text-arcade-coral">
+          {t.party.kickedNotice}
+        </div>
+      )}
+
       {party.reconnecting && (
         <div className="bg-arcade-blue/20 border-b border-arcade-blue/40 py-2 text-center text-xs font-semibold text-arcade-blue">
           {t.party.reconnecting}
@@ -149,6 +155,8 @@ function PartyArcadeApp() {
             onStartGame={party.startGame}
             onReturnToLobby={party.returnToLobby}
             onLeaveRoom={party.leaveRoom}
+            onKickPlayer={party.kickPlayer}
+            onSkipRound={party.skipRound}
             onTriviaAnswer={party.submitTriviaAnswer}
             onImposterReady={party.imposterReadyToVote}
             onImposterVote={party.imposterVote}

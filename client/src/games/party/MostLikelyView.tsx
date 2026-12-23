@@ -1,4 +1,4 @@
-import { Clock, Sparkles } from 'lucide-react';
+import { Clock, FastForward, Sparkles } from 'lucide-react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicLikelyState, PublicRoomState } from '../../types';
@@ -11,6 +11,7 @@ interface MostLikelyViewProps {
   playerId: string;
   isTvHost: boolean;
   onVote: (targetId: string) => void;
+  onSkipRound: () => void;
   onReturnToLobby: () => void;
 }
 
@@ -20,6 +21,7 @@ export function MostLikelyView({
   playerId,
   isTvHost,
   onVote,
+  onSkipRound,
   onReturnToLobby,
 }: MostLikelyViewProps) {
   const { t } = useI18n();
@@ -146,6 +148,15 @@ export function MostLikelyView({
         <p className="text-center text-sm font-semibold text-arcade-blue">
           {t.party.likely.waitingOthers}
         </p>
+      )}
+
+      {isHost && (
+        <div className="flex justify-center pt-1">
+          <button onClick={onSkipRound} className="btn-ghost text-xs">
+            <FastForward className="h-3.5 w-3.5 text-arcade-purple" />
+            {t.party.skipRound}
+          </button>
+        </div>
       )}
     </div>
   );
