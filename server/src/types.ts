@@ -1,5 +1,5 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory = 'any' | 'general' | 'science' | 'history' | 'geography' | 'entertainment' | 'sports' | 'culture';
@@ -114,7 +114,22 @@ export interface LikelyGameState {
   endsAt: number;
 }
 
-export type ActiveGameState = TriviaGameState | ImposterGameState | DrawGameState | LikelyGameState;
+export interface DuelGameState {
+  type: 'duel';
+  stage: 'wait' | 'go' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  goAt: number;
+  roundWinnerId: string | null;
+  results: Record<string, { falseStart: boolean; ms?: number; points: number }>;
+}
+
+export type ActiveGameState =
+  | TriviaGameState
+  | ImposterGameState
+  | DrawGameState
+  | LikelyGameState
+  | DuelGameState;
 
 export interface RoomSettings {
   language: Language;
@@ -201,6 +216,15 @@ export interface PublicLikelyState {
   endsAt: number;
 }
 
+export interface PublicDuelState {
+  type: 'duel';
+  stage: 'wait' | 'go' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  roundWinnerId: string | null;
+  results: Record<string, { falseStart: boolean; ms?: number; points: number }>;
+}
+
 export interface PublicRoomState {
   code: string;
   hostPlayerId: string;
@@ -209,7 +233,7 @@ export interface PublicRoomState {
   settings: RoomSettings;
   players: Array<Omit<Player, 'socketId' | 'sessionToken'>>;
   gamesPlayed: number;
-  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | null;
+  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | PublicDuelState | null;
   serverTime: number;
 }
 

@@ -7,7 +7,7 @@ export function sanitizeText(input: string, maxLength: number): string {
 }
 
 export const LanguageSchema = z.enum(['sv', 'en']);
-export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely']);
+export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely', 'duel']);
 export const TriviaDifficultySchema = z.enum(['easy', 'medium', 'hard', 'any']);
 export const TriviaCategorySchema = z.enum([
   'any',

@@ -1,0 +1,15 @@
+[package]
+name = "party_engine"
+version = "1.0.0"
+edition = "2021"
+description = "Rust -> WebAssembly Alpha-Beta Minimax Connect Four AI engine for PartyArcade"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
