@@ -154,6 +154,7 @@ function PartyArcadeApp() {
             onImposterVote={party.imposterVote}
             onLikelyVote={party.submitLikelyVote}
             onSendStroke={party.sendDrawStroke}
+            onUndoStroke={party.sendDrawUndo}
             onClearCanvas={party.sendDrawClear}
             onSubmitGuess={party.submitDrawGuess}
             onReact={party.sendReaction}

@@ -1,5 +1,5 @@
 import { Calendar, Flame, RotateCcw, Trophy } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
 import { unlockAchievement } from '../../utils/achievements';
@@ -24,6 +24,18 @@ export function MemoryGame() {
   const [bestMoves, setBestMoves] = useState<number | null>(() => readJson(BEST_MOVES_KEY, null));
   const [streak, setStreak] = useState(() => getStreak(DAILY_STREAK_KEY));
   const [locked, setLocked] = useState(false);
+  const mismatchTimerRef = useRef<number | null>(null);
+
+  const clearMismatchTimer = useCallback(() => {
+    if (mismatchTimerRef.current !== null) {
+      window.clearTimeout(mismatchTimerRef.current);
+      mismatchTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearMismatchTimer();
+  }, [clearMismatchTimer]);
 
   const won = matched.length === MEMORY_SYMBOLS.length * 2;
 
@@ -34,6 +46,7 @@ export function MemoryGame() {
   }, [started, won]);
 
   const startNewGame = useCallback((isDaily: boolean) => {
+    clearMismatchTimer();
     setDailyMode(isDaily);
     const seed = isDaily ? hashSeed(`memory:${getTodayKey()}`) : undefined;
     setDeck(createMemoryDeck(seed));
@@ -44,7 +57,7 @@ export function MemoryGame() {
     setStarted(false);
     setLocked(false);
     soundManager.click();
-  }, []);
+  }, [clearMismatchTimer]);
 
   const handleFlip = (index: number) => {
     if (locked || won || flipped.includes(index) || matched.includes(index)) return;
@@ -78,7 +91,9 @@ export function MemoryGame() {
         }
       } else {
         setLocked(true);
-        window.setTimeout(() => {
+        clearMismatchTimer();
+        mismatchTimerRef.current = window.setTimeout(() => {
+          mismatchTimerRef.current = null;
           setFlipped([]);
           setLocked(false);
         }, 650);

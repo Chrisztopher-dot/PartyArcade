@@ -154,8 +154,13 @@ export function ImposterView({
                   soundManager.click();
                   onVote(p.id);
                 }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl border-2 border-arcade-border bg-arcade-card p-4 transition-all hover:border-arcade-coral hover:bg-arcade-coral/15 disabled:opacity-60 disabled:cursor-default"
+                className="relative flex flex-col items-center gap-1.5 rounded-2xl border-2 border-arcade-border bg-arcade-card p-4 transition-all hover:border-arcade-coral hover:bg-arcade-coral/15 disabled:opacity-60 disabled:cursor-default"
               >
+                {game.votedPlayerIds.includes(p.id) && (
+                  <span className="absolute right-2 top-2 rounded-full bg-arcade-neon/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-neon">
+                    ✓
+                  </span>
+                )}
                 <span className="text-3xl">{p.avatar}</span>
                 <span className="font-bold text-white">{p.name}</span>
               </button>

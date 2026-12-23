@@ -47,6 +47,7 @@ interface PartyLobbyProps {
   onImposterVote: (targetId: string) => void;
   onLikelyVote: (targetId: string) => void;
   onSendStroke: (stroke: DrawStroke) => void;
+  onUndoStroke: () => void;
   onClearCanvas: () => void;
   onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
   onReact: (emoji: string) => void;
@@ -185,6 +186,7 @@ export function PartyLobby(props: PartyLobbyProps) {
               playerId={playerId}
               isTvHost={isTvHost}
               onSendStroke={props.onSendStroke}
+              onUndoStroke={props.onUndoStroke}
               onClearCanvas={props.onClearCanvas}
               onSubmitGuess={props.onSubmitGuess}
               subscribeStroke={props.subscribeStroke}

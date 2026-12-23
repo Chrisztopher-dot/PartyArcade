@@ -795,6 +795,22 @@ export function registerSocketHandlers(io: Server): void {
       io.to(room.code).emit('draw:clear');
     });
 
+    socket.on('draw:undo', async (payload) => {
+      if (!socketRateLimiter.allow(socket.id, 'draw:undo', 10, 2000)) return;
+      const parsed = RoomActionSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return;
+
+      const room = await roomManager.getRoom(parsed.data.roomCode);
+      if (!room || !room.gameState || room.gameState.type !== 'draw') return;
+      const gs = room.gameState;
+      if (gs.stage !== 'drawing' || gs.currentDrawerId !== meta.playerId) return;
+      if (gs.strokes.length === 0) return;
+
+      gs.strokes.pop();
+      await roomManager.saveRoom(room);
+      emitRoomState(io, room);
+    });
+
     socket.on('draw:guess', async (payload, ack) => {
       if (!socketRateLimiter.allow(socket.id, 'draw:guess', 6, 3000)) {
         return fail(ack, 'RATE_LIMITED');
@@ -874,6 +890,28 @@ export function registerSocketHandlers(io: Server): void {
         isSpectator: player.isSpectator,
         x: Math.round(10 + Math.random() * 80),
       });
+    });
+
+    // ---------------- EXPLICIT LEAVE ----------------
+    socket.on('room:leave', async (payload, ack) => {
+      const parsed = RoomActionSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
+
+      const { room, deleted } = await roomManager.removePlayer(
+        parsed.data.roomCode,
+        meta.playerId,
+        socket.id
+      );
+      await socket.leave(parsed.data.roomCode);
+      meta.roomCode = undefined;
+      meta.playerId = undefined;
+
+      if (deleted) {
+        clearRoomTimer(parsed.data.roomCode);
+      } else if (room) {
+        emitRoomState(io, room);
+      }
+      if (typeof ack === 'function') ack({ ok: true });
     });
 
     // ---------------- DISCONNECT ----------------

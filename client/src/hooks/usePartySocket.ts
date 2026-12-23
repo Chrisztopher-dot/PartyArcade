@@ -188,6 +188,10 @@ export function usePartySocket() {
   );
 
   const leaveRoom = useCallback(() => {
+    const code = roomState?.code;
+    if (code && socketRef.current?.connected) {
+      socketRef.current.emit('room:leave', { roomCode: code });
+    }
     clearSession();
     setRoomState(null);
     setPlayerId(null);
@@ -195,7 +199,7 @@ export function usePartySocket() {
     const url = new URL(window.location.href);
     url.searchParams.delete('room');
     window.history.replaceState({}, '', url.pathname + url.search);
-  }, [clearSession]);
+  }, [clearSession, roomState?.code]);
 
   const updateSettings = useCallback(
     (updates: {
@@ -273,6 +277,11 @@ export function usePartySocket() {
     socketRef.current.emit('draw:clear', { roomCode: roomState.code });
   }, [roomState]);
 
+  const sendDrawUndo = useCallback(() => {
+    if (!roomState || !socketRef.current) return;
+    socketRef.current.emit('draw:undo', { roomCode: roomState.code });
+  }, [roomState]);
+
   const submitDrawGuess = useCallback(
     (text: string) => {
       if (!roomState) return Promise.resolve({ ok: false, isCorrect: false });
@@ -326,6 +335,7 @@ export function usePartySocket() {
     submitLikelyVote,
     sendDrawStroke,
     sendDrawClear,
+    sendDrawUndo,
     submitDrawGuess,
     sendReaction,
     subscribeDrawStroke,

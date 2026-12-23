@@ -258,6 +258,40 @@ class RoomManager {
     return { room, player };
   }
 
+  async removePlayer(
+    roomCode: string,
+    playerId: string,
+    socketId: string
+  ): Promise<{ room: Room | null; deleted: boolean }> {
+    const room = await this.getRoom(roomCode);
+    if (!room) return { room: null, deleted: true };
+
+    const target = room.players.find((p) => p.id === playerId);
+    if (!target || target.socketId !== socketId) {
+      return { room, deleted: false };
+    }
+
+    room.players = room.players.filter((p) => p.id !== playerId);
+
+    if (room.players.length === 0) {
+      await this.deleteRoom(room.code);
+      logger.info({ roomCode: room.code }, 'Empty room deleted on leave');
+      return { room: null, deleted: true };
+    }
+
+    // Migrate host cleanly if host left
+    if (room.hostPlayerId === playerId) {
+      const nextHost = room.players.find((p) => p.connected) ?? room.players[0];
+      nextHost.isHost = true;
+      room.hostPlayerId = nextHost.id;
+      logger.info({ roomCode: room.code, newHostId: nextHost.id }, 'Host migrated to next player');
+    }
+
+    await this.saveRoom(room);
+    logger.info({ roomCode: room.code, playerId }, 'Player explicitly left room');
+    return { room, deleted: false };
+  }
+
   async updateSettings(
     roomCode: string,
     actorId: string,
