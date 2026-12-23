@@ -23,10 +23,12 @@ All client-to-server payloads are validated with **Zod** (`server/src/schemas.ts
 | `room:updateSettings` | `{ roomCode, language?, selectedGame?, triviaCategory?, triviaDifficulty?, triviaRounds? }` | Host only. Broadcasts updated lobby state. |
 | `room:startGame` | `{ roomCode, game? }` | Host only. Enforces minimum player counts per game. |
 | `room:returnToLobby` | `{ roomCode }` | Host only. Clears active timers and returns room to lobby. |
+| `room:leave` | `{ roomCode }` | Removes player cleanly, migrates host if needed, and deletes empty rooms. |
 | `trivia:answer` | `{ roomCode, optionIndex (0–3) }` | Locks player answer and awards speed-weighted score (`500–1000`). |
 | `imposter:startVoting` | `{ roomCode }` | Host forces vote; players toggle ready-to-vote (majority triggers vote). |
 | `imposter:vote` | `{ roomCode, targetPlayerId }` | Casts elimination vote; round resolves when all connected players vote. |
 | `draw:stroke` | `{ roomCode, stroke }` | Drawer only. Normalized `[0,1]` points, throttled (45/s). |
+| `draw:undo` | `{ roomCode }` | Drawer only. Pops last stroke and syncs room state (throttled 10/2s). |
 | `draw:clear` | `{ roomCode }` | Drawer only. Clears shared canvas. |
 | `draw:guess` | `{ roomCode, text }` | Non-drawers. Exact match awards points to both guesser & drawer. |
 | `reaction:send` | `{ roomCode, emoji }` | Players & spectators. Throttled (5/2s). |

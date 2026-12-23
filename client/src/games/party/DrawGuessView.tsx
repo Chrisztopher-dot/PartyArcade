@@ -1,4 +1,4 @@
-import { Clock, Eraser, Pencil, Send, Trash2 } from 'lucide-react';
+import { Clock, Eraser, Pencil, Send, Trash2, Undo2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -16,6 +16,7 @@ interface DrawGuessViewProps {
   playerId: string;
   isTvHost: boolean;
   onSendStroke: (stroke: DrawStroke) => void;
+  onUndoStroke: () => void;
   onClearCanvas: () => void;
   onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
   subscribeStroke: (fn: (stroke: DrawStroke) => void) => () => void;
@@ -49,6 +50,7 @@ export function DrawGuessView({
   playerId,
   isTvHost,
   onSendStroke,
+  onUndoStroke,
   onClearCanvas,
   onSubmitGuess,
   subscribeStroke,
@@ -85,7 +87,7 @@ export function DrawGuessView({
 
   useEffect(() => {
     repaintAll(game.strokes);
-  }, [game.round, game.strokes.length, repaintAll, game.strokes]);
+  }, [game.round, game.strokes, repaintAll]);
 
   useEffect(() => {
     if (game.stage === 'podium') {
@@ -287,6 +289,16 @@ export function DrawGuessView({
                   aria-label={t.party.draw.eraser}
                 >
                   <Eraser className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onUndoStroke}
+                  disabled={game.strokes.length === 0}
+                  className="btn-ghost p-2"
+                  aria-label="Undo"
+                  title="Undo"
+                >
+                  <Undo2 className="h-4 w-4" />
                 </button>
                 <button
                   type="button"

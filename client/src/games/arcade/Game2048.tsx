@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, Flame, RotateCcw, Trophy } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, Flame, RotateCcw, Trophy, Undo2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -49,6 +49,7 @@ export function Game2048() {
   const [won, setWon] = useState(false);
   const [keepPlaying, setKeepPlaying] = useState(false);
   const [gameOver, setGameOver] = useState(false);
+  const [prevSnapshot, setPrevSnapshot] = useState<{ grid: Grid; score: number; moves: number } | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const startNewGame = useCallback((isDaily: boolean) => {
@@ -57,11 +58,22 @@ export function Game2048() {
     setGrid(init2048Board(seed));
     setScore(0);
     setMoves(0);
+    setPrevSnapshot(null);
     setWon(false);
     setKeepPlaying(false);
     setGameOver(false);
     soundManager.click();
   }, []);
+
+  const handleUndo = useCallback(() => {
+    if (!prevSnapshot) return;
+    setGrid(prevSnapshot.grid);
+    setScore(prevSnapshot.score);
+    setMoves(prevSnapshot.moves);
+    setPrevSnapshot(null);
+    setGameOver(false);
+    soundManager.click();
+  }, [prevSnapshot]);
 
   const handleMove = useCallback(
     (dir: Direction) => {
@@ -71,6 +83,7 @@ export function Game2048() {
         const result = move2048(prev, dir);
         if (!result.moved) return prev;
 
+        setPrevSnapshot({ grid: prev, score, moves });
         const nextGrid = addRandomTile(result.grid);
         const maxTile = getMaxTile(nextGrid);
 
@@ -80,10 +93,13 @@ export function Game2048() {
         setMoves((m) => m + 1);
         setScore((s) => {
           const nextScore = s + result.gained;
-          if (nextScore > best) {
-            setBest(nextScore);
-            writeJson(BEST_KEY, nextScore);
-          }
+          setBest((prevBest) => {
+            if (nextScore > prevBest) {
+              writeJson(BEST_KEY, nextScore);
+              return nextScore;
+            }
+            return prevBest;
+          });
           return nextScore;
         });
 
@@ -107,11 +123,16 @@ export function Game2048() {
         return nextGrid;
       });
     },
-    [best, dailyMode, gameOver, keepPlaying, won]
+    [dailyMode, gameOver, keepPlaying, moves, score, won]
   );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
       const keyMap: Record<string, Direction> = {
         ArrowLeft: 'left',
         ArrowRight: 'right',
@@ -133,7 +154,7 @@ export function Game2048() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleMove]);
+  }, [handleMove, handleUndo]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
@@ -257,10 +278,21 @@ export function Game2048() {
 
       {/* Accessible directional controls & restart */}
       <div className="mt-4 flex items-center justify-between gap-4">
-        <button onClick={() => startNewGame(dailyMode)} className="btn-ghost text-sm">
-          <RotateCcw className="h-4 w-4" />
-          {t.arcade.newGame}
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => startNewGame(dailyMode)} className="btn-ghost text-sm">
+            <RotateCcw className="h-4 w-4" />
+            {t.arcade.newGame}
+          </button>
+          <button
+            onClick={handleUndo}
+            disabled={!prevSnapshot}
+            className="btn-ghost px-3 text-sm"
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="h-4 w-4" />
+          </button>
+        </div>
 
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Direction controls">
           <div />

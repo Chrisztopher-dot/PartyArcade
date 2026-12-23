@@ -203,4 +203,33 @@ describe('Environment & key safety validation', () => {
     });
     expect(tlsOk.redisUrl).toContain('rediss://');
   });
+
+  it('migrates host on explicit leave and deletes empty rooms', async () => {
+    const { room, player: host } = await roomManager.createRoom({
+      socketId: 'sock-host',
+      playerName: 'Host',
+      avatar: '👑',
+      language: 'sv',
+      hostIsPlayer: true,
+      selectedGame: 'trivia',
+    });
+
+    const joined = await roomManager.joinRoom({
+      roomCode: room.code,
+      socketId: 'sock-guest',
+      playerName: 'Guest',
+      avatar: '🚀',
+    });
+    expect('player' in joined).toBe(true);
+    if (!('player' in joined)) return;
+
+    const afterHostLeft = await roomManager.removePlayer(room.code, host.id, 'sock-host');
+    expect(afterHostLeft.deleted).toBe(false);
+    expect(afterHostLeft.room?.hostPlayerId).toBe(joined.player.id);
+    expect(afterHostLeft.room?.players[0].isHost).toBe(true);
+
+    const afterGuestLeft = await roomManager.removePlayer(room.code, joined.player.id, 'sock-guest');
+    expect(afterGuestLeft.deleted).toBe(true);
+    expect(await roomManager.getRoom(room.code)).toBeNull();
+  });
 });
