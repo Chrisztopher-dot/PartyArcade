@@ -82,6 +82,14 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `test-results/qa-${vp.name}-wordle.png` });
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
+      // Memory Match game
+      await page.getByRole('button', { name: /Memory/i }).click();
+      await expect(page.getByRole('grid', { name: /Memory Match grid/i })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:memory`);
+      await page.getByRole('button', { name: 'Memorybricka 1', exact: true }).click();
+      await page.getByRole('button', { name: 'Memorybricka 2', exact: true }).click();
+      await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+
       // Host Room modal & PartyBox Lobby
       await page.getByTestId('open-host-modal').click();
       await expect(page.getByRole('dialog')).toBeVisible();

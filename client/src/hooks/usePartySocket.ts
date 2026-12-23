@@ -201,6 +201,7 @@ export function usePartySocket() {
     (updates: {
       language?: Language;
       selectedGame?: GameType;
+      tournamentMode?: boolean;
       triviaCategory?: TriviaCategory;
       triviaDifficulty?: TriviaDifficulty;
       triviaRounds?: number;
@@ -247,6 +248,14 @@ export function usePartySocket() {
     (targetPlayerId: string) => {
       if (!roomState) return;
       return emitAck('imposter:vote', { roomCode: roomState.code, targetPlayerId });
+    },
+    [emitAck, roomState]
+  );
+
+  const submitLikelyVote = useCallback(
+    (targetPlayerId: string) => {
+      if (!roomState) return;
+      return emitAck('likely:vote', { roomCode: roomState.code, targetPlayerId });
     },
     [emitAck, roomState]
   );
@@ -314,6 +323,7 @@ export function usePartySocket() {
     submitTriviaAnswer,
     imposterReadyToVote,
     imposterVote,
+    submitLikelyVote,
     sendDrawStroke,
     sendDrawClear,
     submitDrawGuess,

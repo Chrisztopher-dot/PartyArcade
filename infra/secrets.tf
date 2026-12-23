@@ -44,6 +44,28 @@ resource "aws_ssm_parameter" "trivia_api_url" {
   }
 }
 
+resource "aws_ssm_parameter" "content_feed_url" {
+  name        = "/${var.project_name}/${var.environment}/content_feed_url"
+  description = "Optional HTTPS JSON feed URL for rolling trivia & word packs"
+  type        = "String"
+  value       = "https://raw.githubusercontent.com/Chrisztopher-dot/PartyArcade/main/docs/content-feed.json"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "require_redis_tls" {
+  name        = "/${var.project_name}/${var.environment}/require_redis_tls"
+  description = "Enforce rediss:// (TLS in transit) when connecting to managed Redis"
+  type        = "String"
+  value       = "true"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
 resource "aws_ssm_parameter" "llm_api_key" {
   name        = "/${var.project_name}/${var.environment}/llm_api_key"
   description = "Optional server-only LLM API key (leave placeholder if unused)"

@@ -7,7 +7,7 @@ export function sanitizeText(input: string, maxLength: number): string {
 }
 
 export const LanguageSchema = z.enum(['sv', 'en']);
-export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw']);
+export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely']);
 export const TriviaDifficultySchema = z.enum(['easy', 'medium', 'hard', 'any']);
 export const TriviaCategorySchema = z.enum([
   'any',
@@ -58,6 +58,7 @@ export const UpdateSettingsSchema = z.object({
   roomCode: RoomCodeSchema,
   language: LanguageSchema.optional(),
   selectedGame: GameTypeSchema.optional(),
+  tournamentMode: z.boolean().optional(),
   triviaCategory: TriviaCategorySchema.optional(),
   triviaDifficulty: TriviaDifficultySchema.optional(),
   triviaRounds: z.number().int().min(3).max(15).optional(),

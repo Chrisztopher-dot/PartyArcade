@@ -23,6 +23,7 @@ import type {
 import { soundManager } from '../../utils/soundManager';
 import { DrawGuessView } from './DrawGuessView';
 import { ImposterView } from './ImposterView';
+import { MostLikelyView } from './MostLikelyView';
 import { TriviaView } from './TriviaView';
 
 interface PartyLobbyProps {
@@ -33,6 +34,7 @@ interface PartyLobbyProps {
   onUpdateSettings: (updates: {
     language?: Language;
     selectedGame?: GameType;
+    tournamentMode?: boolean;
     triviaCategory?: TriviaCategory;
     triviaDifficulty?: TriviaDifficulty;
     triviaRounds?: number;
@@ -43,6 +45,7 @@ interface PartyLobbyProps {
   onTriviaAnswer: (optionIndex: number) => void;
   onImposterReady: () => void;
   onImposterVote: (targetId: string) => void;
+  onLikelyVote: (targetId: string) => void;
   onSendStroke: (stroke: DrawStroke) => void;
   onClearCanvas: () => void;
   onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
@@ -95,7 +98,7 @@ export function PartyLobby(props: PartyLobbyProps) {
 
   const canStart =
     (room.selectedGame === 'trivia' && contestants.length >= 1) ||
-    (room.selectedGame === 'draw' && contestants.length >= 2) ||
+    ((room.selectedGame === 'draw' || room.selectedGame === 'likely') && contestants.length >= 2) ||
     (room.selectedGame === 'imposter' && contestants.length >= 3);
 
   const minHint =
@@ -103,7 +106,9 @@ export function PartyLobby(props: PartyLobbyProps) {
       ? t.party.minPlayersTrivia
       : room.selectedGame === 'draw'
         ? t.party.minPlayersDraw
-        : t.party.minPlayersImposter;
+        : room.selectedGame === 'likely'
+          ? t.party.minPlayersLikely
+          : t.party.minPlayersImposter;
 
   return (
     <div className="space-y-5 pb-10">
@@ -184,6 +189,16 @@ export function PartyLobby(props: PartyLobbyProps) {
               onSubmitGuess={props.onSubmitGuess}
               subscribeStroke={props.subscribeStroke}
               subscribeClear={props.subscribeClear}
+              onReturnToLobby={props.onReturnToLobby}
+            />
+          )}
+          {room.gameState.type === 'likely' && (
+            <MostLikelyView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onVote={props.onLikelyVote}
               onReturnToLobby={props.onReturnToLobby}
             />
           )}
@@ -286,11 +301,11 @@ export function PartyLobby(props: PartyLobbyProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {(['trivia', 'imposter', 'draw'] as const).map((gameKey) => {
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {(['trivia', 'imposter', 'draw', 'likely'] as const).map((gameKey) => {
                 const selected = room.selectedGame === gameKey;
                 const info = t.home.games[gameKey];
-                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨' };
+                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀' };
                 return (
                   <button
                     key={gameKey}
@@ -311,6 +326,40 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Tournament Mode toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 px-4 py-3">
+              <div>
+                <p className="font-display text-sm font-bold text-white">
+                  🏆 {t.party.tournamentMode}
+                  {room.gamesPlayed > 0 && (
+                    <span className="ml-2 rounded-full bg-arcade-gold/20 px-2 py-0.5 font-mono text-[10px] text-arcade-gold">
+                      {t.party.gamesPlayed}: {room.gamesPlayed}
+                    </span>
+                  )}
+                </p>
+                <p className="text-xs text-slate-400">{t.party.tournamentDesc}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={room.settings.tournamentMode}
+                disabled={!isHost}
+                onClick={() => {
+                  soundManager.click();
+                  props.onUpdateSettings({ tournamentMode: !room.settings.tournamentMode });
+                }}
+                className={`relative h-7 w-12 rounded-full transition-colors ${
+                  room.settings.tournamentMode ? 'bg-arcade-neon' : 'bg-slate-700'
+                } disabled:opacity-60`}
+              >
+                <span
+                  className={`absolute top-1 h-5 w-5 rounded-full bg-slate-950 transition-transform ${
+                    room.settings.tournamentMode ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
             </div>
 
             {room.selectedGame === 'trivia' && (

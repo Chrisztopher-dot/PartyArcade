@@ -1,5 +1,5 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory = 'any' | 'general' | 'science' | 'history' | 'geography' | 'entertainment' | 'sports' | 'culture';
@@ -102,11 +102,24 @@ export interface DrawGameState {
   roundStartedAt: number;
 }
 
-export type ActiveGameState = TriviaGameState | ImposterGameState | DrawGameState;
+export interface LikelyGameState {
+  type: 'likely';
+  stage: 'vote' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  prompts: string[];
+  currentPrompt: string;
+  votes: Record<string, string>;
+  winnerIds: string[];
+  endsAt: number;
+}
+
+export type ActiveGameState = TriviaGameState | ImposterGameState | DrawGameState | LikelyGameState;
 
 export interface RoomSettings {
   language: Language;
   hostIsPlayer: boolean; // false = Dual-Screen TV/Host mode
+  tournamentMode: boolean; // Keep cumulative scores across games
   maxPlayers: number;
   triviaCategory: TriviaCategory;
   triviaDifficulty: TriviaDifficulty;
@@ -121,6 +134,7 @@ export interface Room {
   selectedGame: GameType;
   settings: RoomSettings;
   players: Player[];
+  gamesPlayed: number;
   gameState: ActiveGameState | null;
   createdAt: number;
   updatedAt: number;
@@ -175,6 +189,18 @@ export interface PublicDrawState {
   endsAt: number;
 }
 
+export interface PublicLikelyState {
+  type: 'likely';
+  stage: 'vote' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  prompt: string;
+  votedPlayerIds: string[];
+  voteCounts: Record<string, number>;
+  winnerIds: string[];
+  endsAt: number;
+}
+
 export interface PublicRoomState {
   code: string;
   hostPlayerId: string;
@@ -182,7 +208,8 @@ export interface PublicRoomState {
   selectedGame: GameType;
   settings: RoomSettings;
   players: Array<Omit<Player, 'socketId' | 'sessionToken'>>;
-  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | null;
+  gamesPlayed: number;
+  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | null;
   serverTime: number;
 }
 

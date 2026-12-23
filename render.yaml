@@ -1,0 +1,45 @@
+# Optional one-click Render Blueprint for quick public demo hosting.
+# Connect this repo on https://render.com to spin up Redis + Server + Static Client.
+services:
+  - type: keyvalue
+    name: partyarcade-redis
+    plan: free
+    ipAllowList: []
+
+  - type: web
+    name: partyarcade-server
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3001"
+      - key: LOG_LEVEL
+        value: info
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: partyarcade-redis
+          property: connectionString
+      - key: CORS_ORIGIN
+        sync: false
+      - key: CONTENT_FEED_URL
+        value: https://raw.githubusercontent.com/Chrisztopher-dot/PartyArcade/main/docs/content-feed.json
+
+  - type: web
+    name: partyarcade-client
+    runtime: static
+    buildCommand: npm ci && npm run build:client
+    staticPublishPath: ./client/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+      - key: VITE_SOCKET_URL
+        sync: false

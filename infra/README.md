@@ -3,28 +3,29 @@
 This directory defines a modular, least-privilege AWS deployment blueprint for **PartyArcade**.
 
 ## Resources Provisioned
-- **VPC** with a public subnet (web/Docker host) and a reserved private subnet (for Amazon ElastiCache Redis or ECS Fargate tasks in larger deployments).
+- **VPC** ([main.tf](main.tf)) with a public subnet (web/Docker host) and a reserved private subnet (for Amazon ElastiCache Redis or ECS Fargate tasks in larger deployments).
 - **Security Groups**: Inbound traffic limited to HTTP (80) and HTTPS (443), optional restricted SSH, and an internal Redis SG accepting port `6379` exclusively from the app SG.
-- **EC2 Docker Host** (Amazon Linux 2023) with encrypted EBS volume, IMDSv2 enforced, and Docker + Docker Compose installed via `user_data`.
+- **EC2 Docker Host** (Amazon Linux 2023) with encrypted gp3 EBS volume, IMDSv2 enforced (`http_put_response_hop_limit = 1`), and Docker + Docker Compose installed via `user_data`.
 - **IAM Role** with `AmazonSSMManagedInstanceCore` (keyless shell via Session Manager), `CloudWatchAgentServerPolicy`, and scoped read-only access to `/partyarcade/<env>/*` in **SSM Parameter Store**.
-- **CloudWatch** Log Group (ready for `pino` JSON logs) + CPU utilization and status-check alarms.
+- **AWS SSM Parameter Store** ([secrets.tf](secrets.tf)): Parameters for `cors_origin`, `redis_url` (`SecureString`), `trivia_api_url`, `content_feed_url`, `require_redis_tls`, and optional `llm_api_key` (`SecureString`). All use `lifecycle { ignore_changes = [value] }` so real secret values never enter Git or Terraform state.
+- **Optional AWS ALB with TLS 1.3** ([alb_tls.tf](alb_tls.tf)): Enable with `enable_alb_tls = true` and `acm_certificate_arn` for managed HTTPS termination (`ELBSecurityPolicy-TLS13-1-2-2021-06`) and HTTP→HTTPS `301` redirect.
+- **Caddy TLS Config** ([Caddyfile](Caddyfile)): Used by `../docker-compose.prod.yml` for automatic Let's Encrypt HTTPS on single-node deployments.
+- **CloudWatch** ([cloudwatch.tf](cloudwatch.tf)): Log Group (ready for `pino` JSON logs) + CPU utilization and status-check alarms.
 
 ## Usage
 ```bash
 cd infra
 cp terraform.tfvars.example terraform.tfvars
 terraform init
-terraform fmt -check
+terraform fmt -check -recursive
 terraform validate
 terraform plan
 ```
 
+## Keyless CI/CD (AWS OIDC)
+[.github/workflows/cd.yml](../.github/workflows/cd.yml) deploys over AWS SSM using OpenID Connect (`id-token: write`) — **no static AWS access keys** are stored in GitHub Secrets.
+
 ## Remote State Setup (Recommended for Teams)
-To share state safely and prevent concurrent applies:
 1. Create an encrypted, versioned **S3 bucket** (block all public access).
 2. Create a **DynamoDB table** with partition key `LockID` (String).
-3. Uncomment the `backend "s3"` block in `versions.tf` and run `terraform init -migrate-state`.
-
-## Secrets Management in Production
-- Store `REDIS_URL`, `CORS_ORIGIN`, `TRIVIA_API_URL`, and optional `LLM_API_KEY` in **AWS SSM Parameter Store (SecureString)** or **AWS Secrets Manager**.
-- Fetch them at deploy time on the host or inject them as ECS task secrets — never bake secrets into Docker images or commit `.env` / `*.tfvars`.
+3. Uncomment the `backend "s3"` block in [versions.tf](versions.tf) and run `terraform init -migrate-state`.
