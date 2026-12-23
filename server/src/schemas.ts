@@ -84,6 +84,11 @@ export const RoomActionSchema = z.object({
   roomCode: RoomCodeSchema,
 });
 
+export const KickPlayerSchema = z.object({
+  roomCode: RoomCodeSchema,
+  targetPlayerId: z.string().uuid(),
+});
+
 export const DrawPointSchema = z.object({
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),

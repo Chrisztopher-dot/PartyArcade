@@ -295,8 +295,8 @@ export function DrawGuessView({
                   onClick={onUndoStroke}
                   disabled={game.strokes.length === 0}
                   className="btn-ghost p-2"
-                  aria-label="Undo"
-                  title="Undo"
+                  aria-label={t.app.undo}
+                  title={t.app.undo}
                 >
                   <Undo2 className="h-4 w-4" />
                 </button>

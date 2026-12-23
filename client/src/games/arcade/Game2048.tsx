@@ -287,8 +287,8 @@ export function Game2048() {
             onClick={handleUndo}
             disabled={!prevSnapshot}
             className="btn-ghost px-3 text-sm"
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
+            aria-label={t.app.undo}
+            title={`${t.app.undo} (Ctrl+Z)`}
           >
             <Undo2 className="h-4 w-4" />
           </button>

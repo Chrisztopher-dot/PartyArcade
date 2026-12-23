@@ -5,6 +5,7 @@ import {
   LogOut,
   Monitor,
   Play,
+  UserX,
   Users,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -42,6 +43,8 @@ interface PartyLobbyProps {
   onStartGame: (game?: GameType) => void;
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
+  onKickPlayer: (targetId: string) => void;
+  onSkipRound: () => void;
   onTriviaAnswer: (optionIndex: number) => void;
   onImposterReady: () => void;
   onImposterVote: (targetId: string) => void;
@@ -165,6 +168,7 @@ export function PartyLobby(props: PartyLobbyProps) {
               playerId={playerId}
               isTvHost={isTvHost}
               onAnswer={props.onTriviaAnswer}
+              onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
             />
           )}
@@ -201,6 +205,7 @@ export function PartyLobby(props: PartyLobbyProps) {
               playerId={playerId}
               isTvHost={isTvHost}
               onVote={props.onLikelyVote}
+              onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
             />
           )}
@@ -255,6 +260,17 @@ export function PartyLobby(props: PartyLobbyProps) {
                         <span className="rounded bg-arcade-coral/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-coral">
                           {t.party.offlineTag}
                         </span>
+                      )}
+                      {isHost && p.id !== playerId && (
+                        <button
+                          type="button"
+                          onClick={() => props.onKickPlayer(p.id)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-arcade-coral/20 hover:text-arcade-coral transition-colors"
+                          aria-label={`${t.party.kickPlayer} ${p.name}`}
+                          title={`${t.party.kickPlayer} ${p.name}`}
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>

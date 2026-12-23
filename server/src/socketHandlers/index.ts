@@ -10,6 +10,7 @@ import {
   calculateTriviaPoints,
   isGuessMatch,
   roomManager,
+  tallyVotes,
 } from '../roomManager.js';
 import {
   CreateRoomSchema,
@@ -17,6 +18,7 @@ import {
   DrawStrokeSchema,
   ImposterVoteSchema,
   JoinRoomSchema,
+  KickPlayerSchema,
   ReactionSchema,
   ReconnectRoomSchema,
   RoomActionSchema,
@@ -152,24 +154,7 @@ async function finalizeImposterVote(io: Server, roomCode: string): Promise<void>
   const gs = room.gameState;
   if (gs.stage === 'results') return;
 
-  const tally = new Map<string, number>();
-  for (const targetId of Object.values(gs.votes)) {
-    tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
-  }
-
-  let eliminatedId: string | null = null;
-  let maxVotes = 0;
-  let isTie = false;
-  for (const [pid, count] of tally.entries()) {
-    if (count > maxVotes) {
-      maxVotes = count;
-      eliminatedId = pid;
-      isTie = false;
-    } else if (count === maxVotes && count > 0) {
-      isTie = true;
-    }
-  }
-  if (isTie) eliminatedId = null;
+  const { topId: eliminatedId } = tallyVotes(gs.votes);
 
   const imposterWon = eliminatedId !== gs.imposterId;
   gs.eliminatedId = eliminatedId;
@@ -256,15 +241,7 @@ async function finalizeLikelyVote(io: Server, roomCode: string): Promise<void> {
   const gs = room.gameState;
   if (gs.stage !== 'vote') return;
 
-  const counts = new Map<string, number>();
-  for (const targetId of Object.values(gs.votes)) {
-    counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
-  }
-  let maxVotes = 0;
-  for (const c of counts.values()) {
-    if (c > maxVotes) maxVotes = c;
-  }
-  const winners = maxVotes > 0 ? [...counts.entries()].filter(([, c]) => c === maxVotes).map(([id]) => id) : [];
+  const { winnerIds: winners } = tallyVotes(gs.votes);
 
   for (const p of getActiveContestants(room)) {
     if (winners.includes(p.id)) {
@@ -890,6 +867,57 @@ export function registerSocketHandlers(io: Server): void {
         isSpectator: player.isSpectator,
         x: Math.round(10 + Math.random() * 80),
       });
+    });
+
+    // ---------------- HOST MODERATION (KICK & SKIP) ----------------
+    socket.on('room:kick', async (payload, ack) => {
+      if (!socketRateLimiter.allow(socket.id, 'room:kick', 8, 5_000)) {
+        return fail(ack, 'RATE_LIMITED');
+      }
+      const parsed = KickPlayerSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
+
+      const { room, kickedSocketId } = await roomManager.kickPlayer(
+        parsed.data.roomCode,
+        meta.playerId,
+        socket.id,
+        parsed.data.targetPlayerId
+      );
+      if (!room) return fail(ack, 'FORBIDDEN');
+
+      if (kickedSocketId) {
+        io.to(kickedSocketId).emit('room:kicked', { roomCode: room.code });
+        const targetSocket = io.sockets.sockets.get(kickedSocketId);
+        if (targetSocket) {
+          await targetSocket.leave(room.code);
+        }
+      }
+      emitRoomState(io, room);
+      if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    socket.on('room:skipRound', async (payload, ack) => {
+      if (!socketRateLimiter.allow(socket.id, 'room:skipRound', 6, 5_000)) {
+        return fail(ack, 'RATE_LIMITED');
+      }
+      const parsed = RoomActionSchema.safeParse(payload);
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
+
+      const room = await roomManager.getRoom(parsed.data.roomCode);
+      const actor = room?.players.find((p) => p.id === meta.playerId);
+      if (!room || !actor || actor.socketId !== socket.id || room.hostPlayerId !== meta.playerId) {
+        return fail(ack, 'FORBIDDEN');
+      }
+      if (!room.gameState) return fail(ack, 'INVALID_STATE');
+
+      if (room.gameState.type === 'trivia') {
+        await advanceTrivia(io, room.code);
+      } else if (room.gameState.type === 'likely') {
+        await advanceLikely(io, room.code);
+      } else if (room.gameState.type === 'draw') {
+        await advanceDraw(io, room.code);
+      }
+      if (typeof ack === 'function') ack({ ok: true });
     });
 
     // ---------------- EXPLICIT LEAVE ----------------

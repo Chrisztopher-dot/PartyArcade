@@ -48,6 +48,36 @@ function timingSafeEqualToken(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+/** Pure vote tally helper used by Imposter & Most Likely To (exported for unit tests). */
+export function tallyVotes(votes: Record<string, string>): {
+  counts: Record<string, number>;
+  topId: string | null;
+  winnerIds: string[];
+  isTie: boolean;
+} {
+  const counts: Record<string, number> = {};
+  for (const targetId of Object.values(votes)) {
+    counts[targetId] = (counts[targetId] ?? 0) + 1;
+  }
+  let maxVotes = 0;
+  for (const c of Object.values(counts)) {
+    if (c > maxVotes) maxVotes = c;
+  }
+  const winnerIds =
+    maxVotes > 0
+      ? Object.entries(counts)
+          .filter(([, c]) => c === maxVotes)
+          .map(([id]) => id)
+      : [];
+  const isTie = winnerIds.length > 1;
+  return {
+    counts,
+    topId: winnerIds.length === 1 ? winnerIds[0] : null,
+    winnerIds,
+    isTie,
+  };
+}
+
 /** Pure scoring helper (exported for unit tests). */
 export function calculateTriviaPoints(isCorrect: boolean, remainingMs: number, totalMs: number): number {
   if (!isCorrect) return 0;
@@ -290,6 +320,27 @@ class RoomManager {
     await this.saveRoom(room);
     logger.info({ roomCode: room.code, playerId }, 'Player explicitly left room');
     return { room, deleted: false };
+  }
+
+  async kickPlayer(
+    roomCode: string,
+    actorId: string,
+    actorSocketId: string,
+    targetPlayerId: string
+  ): Promise<{ room: Room | null; kickedSocketId: string | null }> {
+    const room = await this.getRoom(roomCode);
+    if (!room || room.hostPlayerId !== actorId) return { room: null, kickedSocketId: null };
+    const host = room.players.find((p) => p.id === actorId);
+    if (!host || host.socketId !== actorSocketId) return { room: null, kickedSocketId: null };
+    if (targetPlayerId === actorId) return { room, kickedSocketId: null };
+
+    const target = room.players.find((p) => p.id === targetPlayerId);
+    if (!target) return { room, kickedSocketId: null };
+
+    room.players = room.players.filter((p) => p.id !== targetPlayerId);
+    await this.saveRoom(room);
+    logger.info({ roomCode: room.code, targetPlayerId }, 'Player removed by host');
+    return { room, kickedSocketId: target.socketId };
   }
 
   async updateSettings(

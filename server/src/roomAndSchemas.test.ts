@@ -6,6 +6,7 @@ import {
   calculateTriviaPoints,
   isGuessMatch,
   roomManager,
+  tallyVotes,
 } from './roomManager.js';
 import {
   CreateRoomSchema,
@@ -231,5 +232,55 @@ describe('Environment & key safety validation', () => {
     const afterGuestLeft = await roomManager.removePlayer(room.code, joined.player.id, 'sock-guest');
     expect(afterGuestLeft.deleted).toBe(true);
     expect(await roomManager.getRoom(room.code)).toBeNull();
+  });
+
+  it('tallies votes accurately for Imposter and Most Likely To including ties', () => {
+    const clear = tallyVotes({ p1: 'alice', p2: 'alice', p3: 'bob' });
+    expect(clear.isTie).toBe(false);
+    expect(clear.topId).toBe('alice');
+    expect(clear.winnerIds).toEqual(['alice']);
+    expect(clear.counts).toEqual({ alice: 2, bob: 1 });
+
+    const tie = tallyVotes({ p1: 'alice', p2: 'bob' });
+    expect(tie.isTie).toBe(true);
+    expect(tie.topId).toBeNull();
+    expect(tie.winnerIds.sort()).toEqual(['alice', 'bob']);
+
+    const empty = tallyVotes({});
+    expect(empty.winnerIds).toEqual([]);
+    expect(empty.topId).toBeNull();
+  });
+
+  it('only allows host to kick another player and blocks self-kick', async () => {
+    const { room, player: host } = await roomManager.createRoom({
+      socketId: 'sock-h',
+      playerName: 'Host',
+      avatar: '👑',
+      language: 'en',
+      hostIsPlayer: true,
+      selectedGame: 'likely',
+    });
+    const joined = await roomManager.joinRoom({
+      roomCode: room.code,
+      socketId: 'sock-g',
+      playerName: 'Guest',
+      avatar: '👾',
+    });
+    if (!('player' in joined)) throw new Error('Expected guest join');
+
+    // Non-host rejected
+    const unauthorized = await roomManager.kickPlayer(room.code, joined.player.id, 'sock-g', host.id);
+    expect(unauthorized.kickedSocketId).toBeNull();
+
+    // Host self-kick ignored
+    const selfKick = await roomManager.kickPlayer(room.code, host.id, 'sock-h', host.id);
+    expect(selfKick.kickedSocketId).toBeNull();
+
+    // Host kicks guest successfully
+    const kicked = await roomManager.kickPlayer(room.code, host.id, 'sock-h', joined.player.id);
+    expect(kicked.kickedSocketId).toBe('sock-g');
+    expect(kicked.room?.players.length).toBe(1);
+
+    await roomManager.deleteRoom(room.code);
   });
 });

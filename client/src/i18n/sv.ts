@@ -24,6 +24,7 @@ export const sv: TranslationDict = {
     playAgain: 'Spela igen',
     returnToLobby: 'Tillbaka till lobbyn',
     seconds: 's',
+    undo: 'Ångra',
   },
   home: {
     heroEyebrow: 'DUBBELLA SPELLÄGEN',
@@ -186,6 +187,9 @@ export const sv: TranslationDict = {
     },
     leaderboard: 'Topplista',
     leaveRoom: 'Lämna rum',
+    kickPlayer: 'Ta bort',
+    kickedNotice: 'Du togs bort från rummet av hosten.',
+    skipRound: 'Nästa / Visa svar',
     sendReaction: 'Reagera',
   },
   arcade: {

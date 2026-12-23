@@ -101,6 +101,13 @@ export function usePartySocket() {
       setRoomState(state);
     });
 
+    socket.on('room:kicked', () => {
+      clearSession();
+      setRoomState(null);
+      setPlayerId(null);
+      setError('KICKED');
+    });
+
     socket.on('draw:stroke', (stroke: DrawStroke) => {
       strokeListenersRef.current.forEach((fn) => fn(stroke));
     });
@@ -235,6 +242,19 @@ export function usePartySocket() {
     return emitAck('room:returnToLobby', { roomCode: roomState.code });
   }, [emitAck, roomState]);
 
+  const kickPlayer = useCallback(
+    (targetPlayerId: string) => {
+      if (!roomState) return;
+      return emitAck('room:kick', { roomCode: roomState.code, targetPlayerId });
+    },
+    [emitAck, roomState]
+  );
+
+  const skipRound = useCallback(() => {
+    if (!roomState) return;
+    return emitAck('room:skipRound', { roomCode: roomState.code });
+  }, [emitAck, roomState]);
+
   const submitTriviaAnswer = useCallback(
     (optionIndex: number) => {
       if (!roomState) return;
@@ -329,6 +349,8 @@ export function usePartySocket() {
     updateSettings,
     startGame,
     returnToLobby,
+    kickPlayer,
+    skipRound,
     submitTriviaAnswer,
     imposterReadyToVote,
     imposterVote,
