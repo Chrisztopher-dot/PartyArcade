@@ -1,8 +1,10 @@
 import { Clock, FastForward, Sparkles } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicLikelyState, PublicRoomState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
+import { speechManager } from '../../utils/speechManager';
 import { Leaderboard } from './Leaderboard';
 
 interface MostLikelyViewProps {
@@ -37,6 +39,35 @@ export function MostLikelyView({
   const isSpectator = Boolean(me?.isSpectator);
   const contestants = room.players.filter((p) => !p.isSpectator);
   const hasVoted = game.votedPlayerIds.includes(playerId);
+  const lastSpokenKeyRef = useRef<string | null>(null);
+  const winnerNames = contestants
+    .filter((p) => game.winnerIds.includes(p.id))
+    .map((w) => w.name)
+    .join(', ');
+
+  useEffect(() => {
+    if (!isTvHost) return;
+    if (game.stage === 'vote' && game.prompt) {
+      const key = `p:${game.round}:${game.prompt}`;
+      if (lastSpokenKeyRef.current !== key) {
+        lastSpokenKeyRef.current = key;
+        speechManager.speak(game.prompt, room.settings.language);
+      }
+    } else if (game.stage === 'reveal' && winnerNames) {
+      const key = `r:${game.round}:${winnerNames}`;
+      if (lastSpokenKeyRef.current !== key) {
+        lastSpokenKeyRef.current = key;
+        speechManager.speak(`${t.party.likely.winnerBanner} ${winnerNames}`, room.settings.language);
+      }
+    }
+  }, [isTvHost, game.stage, game.round, game.prompt, winnerNames, room.settings.language, t.party.likely.winnerBanner]);
+
+  useEffect(() => {
+    if (!isTvHost) return;
+    return () => {
+      speechManager.cancel();
+    };
+  }, [isTvHost]);
 
   if (game.stage === 'podium') {
     return (

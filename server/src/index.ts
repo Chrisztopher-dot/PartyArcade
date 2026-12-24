@@ -7,12 +7,19 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { Server } from 'socket.io';
 import { config } from './config.js';
+import { listThemePackPresets } from './data/themePacks.js';
 import { logger } from './logger.js';
 import { redisStore } from './redisClient.js';
 import { roomManager } from './roomManager.js';
-import { GeneratePackSchema, RoomCodeSchema, TriviaQuerySchema } from './schemas.js';
+import {
+  GeneratePackSchema,
+  LanguageSchema,
+  PresetPackSchema,
+  RoomCodeSchema,
+  TriviaQuerySchema,
+} from './schemas.js';
 import { getContentStatus } from './services/contentPackService.js';
-import { generateThemedPack } from './services/customPackService.js';
+import { generateThemedPack, loadPresetPack } from './services/customPackService.js';
 import { fetchTriviaQuestions } from './services/triviaService.js';
 import { registerSocketHandlers } from './socketHandlers/index.js';
 
@@ -67,6 +74,19 @@ const apiLimiter = rateLimit({
   message: { error: 'Too many requests, please slow down.' },
 });
 
+// Strict limiter specifically for LLM pack generation to protect free-tier API quotas
+const generatePackLimiter = rateLimit({
+  windowMs: config.llmRateLimitWindowMs,
+  max: config.llmRateLimitMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    ok: false,
+    error: 'RATE_LIMITED',
+    message: 'Too many AI pack requests. Please wait before generating another pack.',
+  },
+});
+
 // ---------------- Health & Observability ----------------
 app.get('/health', async (_req, res) => {
   const redisStatus = redisStore.getStatus();
@@ -88,11 +108,45 @@ app.get('/api/content/status', apiLimiter, async (_req, res) => {
   res.json(status);
 });
 
-app.post('/api/packs/generate', apiLimiter, async (req, res) => {
+app.get('/api/packs/presets', apiLimiter, (req, res) => {
+  const langParsed = LanguageSchema.safeParse(req.query.lang ?? 'sv');
+  const language = langParsed.success ? langParsed.data : 'sv';
+  res.json({ ok: true, language, presets: listThemePackPresets(language) });
+});
+
+app.post('/api/packs/preset', apiLimiter, async (req, res) => {
+  const parsed = PresetPackSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'Invalid preset request', details: parsed.error.issues });
+    return;
+  }
+  if (parsed.data.roomCode) {
+    const room = await roomManager.getRoom(parsed.data.roomCode);
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+      return;
+    }
+  }
+  const result = await loadPresetPack(parsed.data);
+  if (!result.ok) {
+    res.status(404).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
   const parsed = GeneratePackSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: 'Invalid pack request', details: parsed.error.issues });
     return;
+  }
+  if (parsed.data.roomCode) {
+    const room = await roomManager.getRoom(parsed.data.roomCode);
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+      return;
+    }
   }
   const result = await generateThemedPack(parsed.data);
   if (!result.ok) {

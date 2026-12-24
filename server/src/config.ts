@@ -26,8 +26,12 @@ const EnvSchema = z.object({
   TRIVIA_CACHE_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(3600),
   // Optional remote JSON feed URL for rolling out fresh questions & word lists over time
   CONTENT_FEED_URL: z.string().url().optional(),
-  // Reserved optional server-only API key (never expose via VITE_* or API responses)
+  // Optional server-only LLM API key (never expose via VITE_* or API responses)
   LLM_API_KEY: z.string().optional(),
+  LLM_API_URL: z.string().url().optional(),
+  LLM_MODEL: z.string().min(1).max(80).optional(),
+  LLM_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(60).default(5),
+  LLM_RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
 });
 
 export type AppConfig = {
@@ -42,6 +46,10 @@ export type AppConfig = {
   triviaCacheTtlSeconds: number;
   contentFeedUrl?: string;
   hasLlmKey: boolean;
+  llmApiUrl?: string;
+  llmModel?: string;
+  llmRateLimitMax: number;
+  llmRateLimitWindowMs: number;
 };
 
 export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -96,6 +104,17 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  if (data.LLM_API_URL) {
+    const llmUrl = new URL(data.LLM_API_URL);
+    const allowLocalLlm =
+      !isProd &&
+      llmUrl.protocol === 'http:' &&
+      (llmUrl.hostname === 'localhost' || llmUrl.hostname === '127.0.0.1');
+    if (llmUrl.protocol !== 'https:' && !allowLocalLlm) {
+      throw new Error('LLM_API_URL must use HTTPS (HTTP allowed only for localhost in dev).');
+    }
+  }
+
   return {
     nodeEnv: data.NODE_ENV,
     isProd,
@@ -108,6 +127,10 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
     triviaCacheTtlSeconds: data.TRIVIA_CACHE_TTL_SECONDS,
     contentFeedUrl: data.CONTENT_FEED_URL || undefined,
     hasLlmKey: Boolean(data.LLM_API_KEY?.trim()),
+    llmApiUrl: data.LLM_API_URL || undefined,
+    llmModel: data.LLM_MODEL?.trim() || undefined,
+    llmRateLimitMax: data.LLM_RATE_LIMIT_MAX,
+    llmRateLimitWindowMs: data.LLM_RATE_LIMIT_WINDOW_MINUTES * 60_000,
   };
 }
 

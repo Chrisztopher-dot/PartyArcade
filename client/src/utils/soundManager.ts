@@ -4,9 +4,12 @@ const MUTE_KEY = 'partyarcade:muted';
  * Reusable Web Audio API synthesizer for UI & arcade feedback.
  * Zero external audio assets required — works completely offline!
  */
+type MuteListener = (muted: boolean) => void;
+
 class SoundManager {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private muteListeners = new Set<MuteListener>();
 
   constructor() {
     try {
@@ -34,12 +37,22 @@ class SoundManager {
     return this.muted;
   }
 
+  subscribeMute(listener: MuteListener): () => void {
+    this.muteListeners.add(listener);
+    return () => {
+      this.muteListeners.delete(listener);
+    };
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     try {
       localStorage.setItem(MUTE_KEY, String(muted));
     } catch {
       // ignore
+    }
+    for (const listener of this.muteListeners) {
+      listener(muted);
     }
   }
 

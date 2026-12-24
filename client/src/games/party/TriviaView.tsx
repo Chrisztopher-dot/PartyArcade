@@ -1,8 +1,10 @@
 import { CheckCircle2, Clock, Database, FastForward, Radio, XCircle } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicRoomState, PublicTriviaState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
+import { speechManager } from '../../utils/speechManager';
 import { Leaderboard } from './Leaderboard';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
@@ -46,6 +48,37 @@ export function TriviaView({
   const isHost = room.hostPlayerId === playerId;
   const isSpectator = Boolean(me?.isSpectator);
   const activeCount = room.players.filter((p) => !p.isSpectator).length;
+  const lastSpokenKeyRef = useRef<string | null>(null);
+  const questionId = game.currentQuestion?.id ?? '';
+  const questionText = game.currentQuestion?.question ?? '';
+  const correctOptionText =
+    game.stage === 'reveal' && game.correctIndex !== null && game.currentQuestion
+      ? game.currentQuestion.options[game.correctIndex] ?? ''
+      : '';
+
+  useEffect(() => {
+    if (!isTvHost) return;
+    if (game.stage === 'question' && questionText) {
+      const key = `q:${game.round}:${questionId}`;
+      if (lastSpokenKeyRef.current !== key) {
+        lastSpokenKeyRef.current = key;
+        speechManager.speak(questionText, room.settings.language);
+      }
+    } else if (game.stage === 'reveal' && correctOptionText) {
+      const key = `r:${game.round}:${questionId}`;
+      if (lastSpokenKeyRef.current !== key) {
+        lastSpokenKeyRef.current = key;
+        speechManager.speak(`${t.party.trivia.correctAnswerSpeech} ${correctOptionText}`, room.settings.language);
+      }
+    }
+  }, [isTvHost, game.stage, game.round, questionId, questionText, correctOptionText, room.settings.language, t.party.trivia.correctAnswerSpeech]);
+
+  useEffect(() => {
+    if (!isTvHost) return;
+    return () => {
+      speechManager.cancel();
+    };
+  }, [isTvHost]);
 
   if (game.stage === 'podium') {
     return (

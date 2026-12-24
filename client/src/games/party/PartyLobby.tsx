@@ -8,6 +8,8 @@ import {
   Sparkles,
   UserX,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
@@ -24,6 +26,7 @@ import type {
   TriviaDifficulty,
 } from '../../types';
 import { soundManager } from '../../utils/soundManager';
+import { speechManager } from '../../utils/speechManager';
 import { ConnectFourPartyView } from './ConnectFourPartyView';
 import { DrawGuessView } from './DrawGuessView';
 import { ImposterView } from './ImposterView';
@@ -74,23 +77,46 @@ const CATEGORIES: TriviaCategory[] = [
 const DIFFICULTIES: TriviaDifficulty[] = ['any', 'easy', 'medium', 'hard'];
 const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4'];
 
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+interface ThemePresetMeta {
+  id: string;
+  emoji: string;
+  title: string;
+}
+
 export function PartyLobby(props: PartyLobbyProps) {
   const { room, playerId, reactions, error, serverTimeOffsetMs } = props;
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [customWordsDraft, setCustomWordsDraft] = useState(room.settings.customWords?.join(', ') ?? '');
   const [aiTopic, setAiTopic] = useState('');
-  const [aiStatus, setAiStatus] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<{ text: string; tone: 'ok' | 'info' | 'warn' } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [llmEnabled, setLlmEnabled] = useState<boolean | null>(null);
+  const [presets, setPresets] = useState<ThemePresetMeta[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState(() => speechManager.isEnabled());
+  const [globalMuted, setGlobalMuted] = useState(() => soundManager.isMuted());
+  const voiceSupported = speechManager.isSupported();
 
   useEffect(() => {
     setCustomWordsDraft(room.settings.customWords?.join(', ') ?? '');
   }, [room.settings.customWords]);
 
   useEffect(() => {
+    const unsubVoice = speechManager.subscribe(setVoiceEnabled);
+    const unsubMute = soundManager.subscribeMute(setGlobalMuted);
+    return () => {
+      unsubVoice();
+      unsubMute();
+      speechManager.cancel();
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    fetch('/api/content/status')
+    fetch(`${API_BASE}/api/content/status`)
       .then((r) => r.json())
       .then((d: { llmConfigured?: boolean }) => {
         if (active) setLlmEnabled(Boolean(d.llmConfigured));
@@ -102,6 +128,23 @@ export function PartyLobby(props: PartyLobbyProps) {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/packs/presets?lang=${room.settings.language}`)
+      .then((r) => r.json())
+      .then((d: { presets?: ThemePresetMeta[] }) => {
+        if (active && Array.isArray(d.presets)) {
+          setPresets(d.presets);
+        }
+      })
+      .catch(() => {
+        if (active) setPresets([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [room.settings.language]);
 
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostPlayerId === playerId;
@@ -134,6 +177,50 @@ export function PartyLobby(props: PartyLobbyProps) {
     props.onUpdateSettings({ customWords: words });
   };
 
+  const handleToggleVoice = () => {
+    if (!voiceSupported) return;
+    const next = speechManager.toggleEnabled();
+    soundManager.click();
+    if (next && !soundManager.isMuted()) {
+      speechManager.speak(t.party.voiceEnabledAnnouncement, language);
+    }
+  };
+
+  const handleLoadPreset = async (presetId: string) => {
+    const kind = room.selectedGame === 'trivia' ? 'trivia' : room.selectedGame === 'imposter' ? 'imposter' : 'draw';
+    setAiBusy(true);
+    setAiStatus(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/packs/preset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          presetId,
+          language: room.settings.language,
+          kind,
+          amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
+          roomCode: room.code,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; words?: string[]; topic?: string };
+      if (data.ok) {
+        if (data.words && data.words.length > 0) {
+          setCustomWordsDraft(data.words.join(', '));
+          props.onUpdateSettings({ customWords: data.words });
+        }
+        setActivePresetId(presetId);
+        setAiStatus({ text: t.party.aiPackPresetLoaded, tone: 'ok' });
+        soundManager.correct();
+      } else {
+        setAiStatus({ text: t.party.aiPackFailed, tone: 'warn' });
+      }
+    } catch {
+      setAiStatus({ text: t.party.errors.CONNECTION_ERROR, tone: 'warn' });
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const handleGenerateAiPack = async () => {
     const topic = aiTopic.trim();
     if (topic.length < 2) return;
@@ -141,7 +228,7 @@ export function PartyLobby(props: PartyLobbyProps) {
     setAiBusy(true);
     setAiStatus(null);
     try {
-      const res = await fetch('/api/packs/generate', {
+      const res = await fetch(`${API_BASE}/api/packs/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -153,18 +240,26 @@ export function PartyLobby(props: PartyLobbyProps) {
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; words?: string[] };
-      if (!data.ok) {
-        setAiStatus(data.error === 'LLM_NOT_CONFIGURED' ? t.party.aiPackMissing : t.party.errors.GENERIC);
+      if (res.status === 429 || data.error === 'RATE_LIMITED') {
+        setAiStatus({ text: t.party.aiPackRateLimited, tone: 'warn' });
+      } else if (!data.ok) {
+        if (data.error === 'LLM_NOT_CONFIGURED') {
+          setLlmEnabled(false);
+          setAiStatus({ text: t.party.aiPackMissing, tone: 'info' });
+        } else {
+          setAiStatus({ text: t.party.aiPackFailed, tone: 'warn' });
+        }
       } else {
         if (data.words && data.words.length > 0) {
           setCustomWordsDraft(data.words.join(', '));
           props.onUpdateSettings({ customWords: data.words });
         }
-        setAiStatus(t.party.aiPackSuccess);
+        setActivePresetId(null);
+        setAiStatus({ text: t.party.aiPackSuccess, tone: 'ok' });
         soundManager.correct();
       }
     } catch {
-      setAiStatus(t.party.errors.CONNECTION_ERROR);
+      setAiStatus({ text: t.party.errors.CONNECTION_ERROR, tone: 'warn' });
     } finally {
       setAiBusy(false);
     }
@@ -243,6 +338,35 @@ export function PartyLobby(props: PartyLobbyProps) {
               <Monitor className="h-3.5 w-3.5" />
               {t.party.tvBadge}
             </span>
+          )}
+          {isTvHost && (
+            <button
+              type="button"
+              disabled={!voiceSupported}
+              onClick={handleToggleVoice}
+              aria-pressed={voiceSupported && voiceEnabled}
+              title={
+                !voiceSupported
+                  ? t.party.voiceUnsupported
+                  : voiceEnabled && globalMuted
+                    ? t.party.voiceMutedNote
+                    : t.party.voiceTooltip
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                voiceSupported && voiceEnabled && !globalMuted
+                  ? 'border-arcade-neon/60 bg-arcade-lime/15 text-arcade-neon'
+                  : voiceSupported && voiceEnabled && globalMuted
+                    ? 'border-arcade-gold/50 bg-arcade-gold/10 text-arcade-gold'
+                    : 'border-arcade-border bg-arcade-card text-slate-300 hover:border-slate-500 hover:text-white'
+              }`}
+            >
+              {voiceSupported && voiceEnabled && !globalMuted ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span>{voiceSupported && voiceEnabled ? t.party.voiceOn : t.party.voiceOff}</span>
+            </button>
           )}
           {isSpectator && (
             <span className="inline-flex items-center gap-1 rounded-full bg-arcade-purple/15 border border-arcade-purple/40 px-2.5 py-0.5 text-xs font-bold text-purple-300">
@@ -728,33 +852,86 @@ export function PartyLobby(props: PartyLobbyProps) {
             )}
 
             {isHost &&
-              llmEnabled &&
               (room.selectedGame === 'trivia' ||
                 room.selectedGame === 'draw' ||
                 room.selectedGame === 'imposter') && (
-                <div className="rounded-2xl border border-arcade-purple/40 bg-arcade-purple/10 p-4 space-y-2">
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-purple-200">
-                    <Sparkles className="h-3.5 w-3.5 text-arcade-gold" />
-                    {t.party.aiPackTitle}
-                  </p>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      value={aiTopic}
-                      onChange={(e) => setAiTopic(e.target.value)}
-                      placeholder={t.party.aiPackPlaceholder}
-                      className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
-                    />
-                    <button
-                      type="button"
-                      disabled={aiBusy || aiTopic.trim().length < 2}
-                      onClick={handleGenerateAiPack}
-                      className="btn-primary py-2 text-xs"
-                    >
-                      {aiBusy ? t.app.loading : t.party.aiPackBtn}
-                    </button>
+                <div className="rounded-2xl border border-arcade-purple/40 bg-arcade-purple/10 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-purple-200">
+                      <Sparkles className="h-3.5 w-3.5 text-arcade-gold" />
+                      {t.party.aiPackTitle}
+                    </p>
+                    {llmEnabled === false && (
+                      <span className="rounded-full border border-arcade-blue/40 bg-arcade-blue/10 px-2.5 py-0.5 text-[10px] font-semibold text-arcade-blue">
+                        {t.party.aiPackLocalBadge}
+                      </span>
+                    )}
                   </div>
-                  {aiStatus && <p className="text-xs text-arcade-neon">{aiStatus}</p>}
+
+                  {llmEnabled ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={aiTopic}
+                        onChange={(e) => setAiTopic(e.target.value)}
+                        placeholder={t.party.aiPackPlaceholder}
+                        className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={aiBusy || aiTopic.trim().length < 2}
+                        onClick={handleGenerateAiPack}
+                        className="btn-primary py-2 text-xs"
+                      >
+                        {aiBusy ? t.app.loading : t.party.aiPackBtn}
+                      </button>
+                    </div>
+                  ) : (
+                    llmEnabled === false && (
+                      <p className="text-xs leading-relaxed text-slate-300">{t.party.aiPackMissing}</p>
+                    )
+                  )}
+
+                  {presets.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        {t.party.aiPackPresetsLabel}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {presets.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            disabled={aiBusy}
+                            onClick={() => void handleLoadPreset(preset.id)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                              activePresetId === preset.id
+                                ? 'border-arcade-neon bg-arcade-lime/20 text-arcade-neon'
+                                : 'border-arcade-border bg-arcade-card text-slate-200 hover:border-arcade-purple hover:text-white'
+                            }`}
+                          >
+                            <span aria-hidden="true">{preset.emoji}</span>
+                            <span>{preset.title}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {aiStatus && (
+                    <p
+                      aria-live="polite"
+                      className={`text-xs font-medium ${
+                        aiStatus.tone === 'ok'
+                          ? 'text-arcade-neon'
+                          : aiStatus.tone === 'warn'
+                            ? 'text-arcade-gold'
+                            : 'text-arcade-blue'
+                      }`}
+                    >
+                      {aiStatus.text}
+                    </p>
+                  )}
                 </div>
               )}
 

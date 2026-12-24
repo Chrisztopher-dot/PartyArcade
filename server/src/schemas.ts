@@ -172,6 +172,14 @@ export const GeneratePackSchema = z.object({
   roomCode: RoomCodeSchema.optional(),
 });
 
+export const PresetPackSchema = z.object({
+  presetId: z.string().min(2).max(32).regex(/^[a-z0-9_-]+$/i),
+  language: LanguageSchema.default('sv'),
+  kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
+  amount: z.coerce.number().int().min(3).max(20).default(12),
+  roomCode: RoomCodeSchema.optional(),
+});
+
 /** Open Trivia DB API validation schema */
 export const OpenTdbResponseSchema = z.object({
   response_code: z.number(),

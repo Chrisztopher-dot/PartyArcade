@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { config } from '../config.js';
+import {
+  buildLocalPresetPack,
+  listThemePackPresets,
+  type ThemePackPresetMeta,
+} from '../data/themePacks.js';
 import { logger } from '../logger.js';
 import { redisStore } from '../redisClient.js';
 import { sanitizeText } from '../schemas.js';
@@ -8,6 +13,12 @@ import type { Language, TriviaQuestion } from '../types.js';
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
 const CUSTOM_TRIVIA_PREFIX = 'room:customTrivia:';
 const CUSTOM_WORDS_PREFIX = 'room:customWords:';
+
+export const DEFAULT_GEMINI_API_URL =
+  'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
+export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 
 const LlmWordsSchema = z.object({
   words: z.array(z.string().min(2).max(40)).min(1).max(30),
@@ -32,10 +43,12 @@ export interface GeneratedPackResult {
   ok: boolean;
   error?: string;
   cached?: boolean;
+  source?: 'llm' | 'local';
   topic?: string;
   kind?: 'trivia' | 'imposter' | 'draw';
   words?: string[];
   questions?: TriviaQuestion[];
+  availablePresets?: ThemePackPresetMeta[];
 }
 
 export async function saveRoomCustomTrivia(roomCode: string, questions: TriviaQuestion[]): Promise<void> {
@@ -66,8 +79,18 @@ export async function getRoomCustomWords(roomCode: string, kind: 'imposter' | 'd
   }
 }
 
-function getSafeLlmUrl(): string {
-  const rawUrl = process.env.LLM_API_URL || 'https://api.openai.com/v1/chat/completions';
+/**
+ * Resolves the LLM OpenAI-compatible endpoint & model.
+ * Defaults to Google Gemini's free-tier OpenAI-compatible endpoint unless
+ * `LLM_API_URL` is explicitly configured or an OpenAI-style `sk-` key is detected.
+ */
+export function resolveLlmTarget(
+  apiKey: string,
+  configuredUrl: string | undefined = process.env.LLM_API_URL,
+  configuredModel: string | undefined = process.env.LLM_MODEL
+): { endpoint: string; model: string } {
+  const looksLikeOpenAi = apiKey.startsWith('sk-') && !configuredUrl;
+  const rawUrl = configuredUrl?.trim() || (looksLikeOpenAi ? DEFAULT_OPENAI_API_URL : DEFAULT_GEMINI_API_URL);
   const parsed = new URL(rawUrl);
   const allowLocalHttp =
     !config.isProd &&
@@ -76,12 +99,58 @@ function getSafeLlmUrl(): string {
   if (parsed.protocol !== 'https:' && !allowLocalHttp) {
     throw new Error('LLM_API_URL must use HTTPS');
   }
-  return parsed.toString();
+  const model =
+    configuredModel?.trim() ||
+    (parsed.hostname.includes('openai.com') ? DEFAULT_OPENAI_MODEL : DEFAULT_GEMINI_MODEL);
+  return { endpoint: parsed.toString(), model };
+}
+
+/** Strips optional ```json ... ``` markdown fences some models emit around JSON. */
+export function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+/** Loads a zero-cost local example theme pack into the room (works without any API key). */
+export async function loadPresetPack(params: {
+  presetId: string;
+  language: Language;
+  kind: 'trivia' | 'imposter' | 'draw';
+  amount: number;
+  roomCode?: string;
+}): Promise<GeneratedPackResult> {
+  const built = buildLocalPresetPack(params);
+  if (!built) {
+    return {
+      ok: false,
+      error: 'PRESET_NOT_FOUND',
+      availablePresets: listThemePackPresets(params.language),
+    };
+  }
+
+  if (params.roomCode && built.questions) {
+    await saveRoomCustomTrivia(params.roomCode, built.questions);
+  }
+  if (params.roomCode && built.words && params.kind !== 'trivia') {
+    await saveRoomCustomWords(params.roomCode, params.kind, built.words);
+  }
+
+  return {
+    ok: true,
+    cached: true,
+    source: 'local',
+    topic: built.topic,
+    kind: params.kind,
+    questions: built.questions,
+    words: built.words,
+  };
 }
 
 /**
  * Generates optional themed Swedish/English Trivia or Word packs using the
- * server-only LLM_API_KEY (OpenAI-compatible chat completions endpoint).
+ * server-only LLM_API_KEY (defaults to Google Gemini's free OpenAI-compatible
+ * endpoint; override via LLM_API_URL / LLM_MODEL for any compatible provider).
  * Results are Zod-validated, sanitized, and cached in Redis for 24h.
  */
 export async function generateThemedPack(params: {
@@ -93,7 +162,11 @@ export async function generateThemedPack(params: {
 }): Promise<GeneratedPackResult> {
   const apiKey = process.env.LLM_API_KEY?.trim();
   if (!apiKey) {
-    return { ok: false, error: 'LLM_NOT_CONFIGURED' };
+    return {
+      ok: false,
+      error: 'LLM_NOT_CONFIGURED',
+      availablePresets: listThemePackPresets(params.language),
+    };
   }
 
   const normalizedTopic = sanitizeText(params.topic, 80);
@@ -109,7 +182,7 @@ export async function generateThemedPack(params: {
       if (params.roomCode && parsed.words && params.kind !== 'trivia') {
         await saveRoomCustomWords(params.roomCode, params.kind, parsed.words);
       }
-      return { ...parsed, cached: true };
+      return { ...parsed, cached: true, source: 'llm' };
     } catch {
       await redisStore.del(cacheKey);
     }
@@ -124,8 +197,7 @@ export async function generateThemedPack(params: {
       : `Generate ${params.amount} fun, ${params.kind === 'draw' ? 'visually drawable' : 'easy to give subtle clues about'} party words/phrases in ${langLabel} about "${normalizedTopic}". Format: {"words":["..."]}`;
 
   try {
-    const endpoint = getSafeLlmUrl();
-    const model = process.env.LLM_MODEL || 'gpt-4o-mini';
+    const { endpoint, model } = resolveLlmTarget(apiKey);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
 
@@ -158,7 +230,7 @@ export async function generateThemedPack(params: {
     const content = payload.choices?.[0]?.message?.content;
     if (!content) throw new Error('Empty LLM content');
 
-    const json = JSON.parse(content);
+    const json = JSON.parse(stripJsonCodeFences(content));
 
     if (params.kind === 'trivia') {
       const validated = LlmTriviaSchema.safeParse(json);
@@ -175,6 +247,7 @@ export async function generateThemedPack(params: {
       const result: GeneratedPackResult = {
         ok: true,
         cached: false,
+        source: 'llm',
         topic: normalizedTopic,
         kind: params.kind,
         questions,
@@ -190,6 +263,7 @@ export async function generateThemedPack(params: {
     const result: GeneratedPackResult = {
       ok: true,
       cached: false,
+      source: 'llm',
       topic: normalizedTopic,
       kind: params.kind,
       words,
@@ -199,6 +273,10 @@ export async function generateThemedPack(params: {
     return result;
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : 'llm_error' }, 'Custom pack generation failed');
-    return { ok: false, error: 'LLM_GENERATION_FAILED' };
+    return {
+      ok: false,
+      error: 'LLM_GENERATION_FAILED',
+      availablePresets: listThemePackPresets(params.language),
+    };
   }
 }
