@@ -1,6 +1,6 @@
 export type Language = 'sv' | 'en';
 export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4';
-export type ArcadeGameType = '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'snake' | 'mines';
+export type ArcadeGameType = 'breaker' | '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'snake' | 'mines';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory =

@@ -16,9 +16,9 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 
 > **Screenshots**
 >
-> | Home & Dual Modes | PartyBox Lobby (QR + Tournament) | Connect Four (Rust + WASM AI) | Mobile Word Puzzle (SV) |
-> | :---: | :---: | :---: | :---: |
-> | ![PartyArcade Home](docs/screenshots/home-desktop.png) | ![PartyBox Lobby](docs/screenshots/partybox-lobby.png) | ![Connect Four Rust WASM](docs/screenshots/connect-four-wasm.png) | ![Mobile Word Puzzle](docs/screenshots/mobile-word-puzzle.png) |
+> | Home & Dual Modes | Cyber Breaker (60 FPS Canvas) | PartyBox Lobby (QR + Tournament) | Connect Four (Rust + WASM AI) | Mobile Word Puzzle (SV) |
+> | :---: | :---: | :---: | :---: | :---: |
+> | ![PartyArcade Home](docs/screenshots/home-desktop.png) | ![Cyber Breaker](docs/screenshots/cyber-breaker.png) | ![PartyBox Lobby](docs/screenshots/partybox-lobby.png) | ![Connect Four Rust WASM](docs/screenshots/connect-four-wasm.png) | ![Mobile Word Puzzle](docs/screenshots/mobile-word-puzzle.png) |
 
 ---
 
@@ -41,13 +41,14 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 - **Tournament Mode & Host Tools:** Toggle cumulative scoring across games, **Podium Rematch / Random Next Game**, **Tournament MVP Awards** (Fastest Brain, Master Detective, Top Artist, Sharpshooter), **Kick player** (`room:kick` with automatic round advancement), **Next / Reveal** (`room:skipRound` across all timed games), **grace-period host migration** (45s), **clock-skew-safe timers** (`serverTime` offset), **built-in local example theme packs** (`GET /api/packs/presets`, `POST /api/packs/preset` — zero API keys needed), and optional **AI Theme Packs** (`POST /api/packs/generate`, defaults to Google Gemini's free OpenAI-compatible API via `LLM_API_KEY` with strict `5 req / 15 min` per-IP rate limiting)
 
 ### Pocket Arcade (Singleplayer, Offline PWA)
-1. **2048:** Arrow keys, WASD, swipe & accessible buttons, 1-step Undo (`Ctrl+Z`), highscores, emoji result share, and **Daily Challenge** seeded board
-2. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
-3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, emoji share grid (`🟩🟨⬛🟩🟩`), stats, and Daily Challenge streaks
-4. **Memory Match:** 16-card neon pair game with move counter, timer, best moves, emoji share, and **Daily Challenge** seeded deck
-5. **Connect Four (`Rust + WASM AI`):** Zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning AI (Easy 2 / Medium 4 / Hard 6 plies deep) running off the main thread in a **Web Worker**, with stale-move cancellation, live node & `ms` telemetry, local 2-player mode, **Play Online 1v1** launcher, and offline PWA precaching
-6. **Neon Snake:** Accelerating classic arcade snake with wrap/walls toggle, swipe, WASD, arrows, and mobile D-pad
-7. **Minesweeper:** First-click-safe flood-fill logic puzzle, `8×8` & `10×10` boards, mobile flag mode, and desktop right-click
+1. **Cyber Breaker (`NEW · 60 FPS Canvas`):** Neon brick-breaker with sub-stepped circle-vs-AABB physics, additive glow trails, parallax starfield, shockwaves, particles, micro screen-shake, 5 procedural levels, armored & explosive plasma bricks, combo multipliers (`1x–8x`), and 5 power-ups (**Wide**, **Multi-Ball**, **Plasma Ball**, **Twin Lasers**, **Energy Shield**)
+2. **2048:** Arrow keys, WASD, swipe & accessible buttons, 1-step Undo (`Ctrl+Z`), highscores, emoji result share, and **Daily Challenge** seeded board
+3. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
+4. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, emoji share grid (`🟩🟨⬛🟩🟩`), stats, and Daily Challenge streaks
+5. **Memory Match:** 16-card neon pair game with move counter, timer, best moves, emoji share, and **Daily Challenge** seeded deck
+6. **Connect Four (`Rust + WASM AI`):** Zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning AI (Easy 2 / Medium 4 / Hard 6 plies deep) running off the main thread in a **Web Worker**, with stale-move cancellation, live node & `ms` telemetry, local 2-player mode, **Play Online 1v1** launcher, and offline PWA precaching
+7. **Neon Snake:** Accelerating classic arcade snake with wrap/walls toggle, swipe, WASD, arrows, and mobile D-pad
+8. **Minesweeper:** First-click-safe flood-fill logic puzzle, `8×8` & `10×10` boards, mobile flag mode, and desktop right-click
 
 ### Platform & Security Highlights
 - **Full i18n (`SV` / `EN`)** with persistent header switcher and localized trivia categories
@@ -124,7 +125,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
 npm run lint            # ESLint (client, server, e2e)
 npm run typecheck       # TypeScript strict typecheck
-npm test                # Vitest 5 unit tests (70 tests)
+npm test                # Vitest 5 unit tests (75 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml  # Rust AI tests (3 tests)
 npm run build           # Production build (server + client PWA + code-split chunks)
 npm run test:e2e        # Playwright E2E (dual-context sync + all games on mobile/tablet/desktop)
@@ -165,6 +166,7 @@ terraform validate
 - **v1.8 — Host/TV Voice Readout & Safe Free-Tier AI Theme Packs:** Added opt-in **Web Speech API Text-to-Speech** (`speechManager.ts`) for Host/TV mode synced with `sv-SE`/`en-US` and global Mute (`subscribeMute`), reading questions/answers in **Quick Quiz** and prompts/winners in **Most Likely To** with graceful fallback when unsupported. Hardened `POST /api/packs/generate` for public zero-cost hosting: defaults to Google Gemini's free OpenAI-compatible API (`LLM_API_KEY`, configurable `LLM_API_URL`/`LLM_MODEL` with HTTPS validation), adds strict per-IP rate limiting (`LLM_RATE_LIMIT_MAX=5` / `LLM_RATE_LIMIT_WINDOW_MINUTES=15`) + room existence check, strips markdown code fences from JSON responses, and adds **4 bilingual local example theme packs** (`GET /api/packs/presets`, `POST /api/packs/preset`) so everything works out of the box without API keys. Expanded suite to **61 unit tests**.
 - **Optional Sentry Setup (Free Tier):** Added zero-dependency, lazy-loaded Sentry envelope reporting (`server/src/services/sentry.ts`, `client/src/utils/sentry.ts`) gated strictly on `SENTRY_DSN` / `VITE_SENTRY_DSN` with `tracesSampleRate=0.05`, session deduplication/caps, aggressive PII/token/room-code scrubbing, `pino` redaction, and scoped Nginx CSP `connect-src` rules for `*.ingest*.sentry.io`.
 - **v1.9 — Full Deployment Chain Sync (Terraform SSM → CD → Docker & Render):** Connected all optional LLM theme pack and Sentry variables across `infra/secrets.tf` (`SecureString` + `ignore_changes`), `infra/main.tf` (`jq` bootstrap), `scripts/sync-ssm-env.sh` (allow-listed, mode-`600` atomic sync skipping `PLACEHOLDER_*` values), hardened keyless `.github/workflows/cd.yml` (input validation + `jq -n` SSM payload), `client/Dockerfile`, `docker-compose.yml`, and `render.yaml`. Expanded suite to **70 unit tests**.
+- **v1.10 — Symmetrical Hub Redesign & Cyber Breaker (60 FPS Canvas):** Redesigned the home layout into a full-width **PartyBox showcase** (with 6 directly clickable game tiles) above a balanced **4×2 Pocket Arcade grid** with category filter pills (`All` / `Action` / `Puzzle` / `Strategy`) and uniform neon card badges. Added **Cyber Breaker** (`breakerEngine.ts` + `CyberBreakerGame.tsx`), a 60 FPS HiDPI Canvas neon brick-breaker featuring sub-stepped circle-vs-AABB physics, 5 procedural levels, armored & explosive plasma bricks, additive trails, shockwaves, particles, micro screen-shake, and 5 power-ups (`Wide`, `Multi-Ball`, `Plasma`, `Twin Lasers`, `Shield`). Updated Playwright QA across mobile, tablet, and desktop and expanded suite to **75 unit tests**.
 
 ---
 
@@ -179,13 +181,13 @@ terraform validate
 │   └── src/
 │       ├── components/     # Header, ErrorBoundary, modals, reactions, achievements, ShareButton
 │       ├── data/           # SV & EN Wordle dictionaries
-│       ├── games/arcade/   # 2048, Reflex, Word Puzzle, Memory, Connect Four, Snake, Minesweeper
+│       ├── games/arcade/   # Cyber Breaker, 2048, Reflex, Word Puzzle, Memory, Connect Four, Snake, Minesweeper
 │       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Most Likely To, Reaction Duel, Connect Four 1v1
 │       ├── hooks/          # usePartySocket, useCountdown (server-time synced)
 │       ├── i18n/           # Type-safe SV / EN translations + LanguageContext
 │       ├── types/
 │       ├── workers/        # c4Worker.ts (off-main-thread Rust/WASM AI)
-│       └── utils/          # arcadeLogic, advancedGames, wasmEngine, dailySeed, shareText, storage, soundManager, speechManager
+│       └── utils/          # arcadeLogic, advancedGames, breakerEngine, wasmEngine, dailySeed, shareText, storage, soundManager, speechManager
 ├── server/                 # Node.js 22, Express 5, Socket.io, Redis adapter, pino, Zod 4
 │   └── src/
 │       ├── config.ts       # Fail-fast Zod env & secret validation

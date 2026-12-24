@@ -17,6 +17,9 @@ import { HostRoomModal, JoinRoomModal } from './components/RoomModals';
 import { usePartySocket } from './hooks/usePartySocket';
 
 // Code-split heavy game views for faster initial mobile load
+const CyberBreakerGame = lazy(() =>
+  import('./games/arcade/CyberBreakerGame').then((m) => ({ default: m.CyberBreakerGame }))
+);
 const Game2048 = lazy(() => import('./games/arcade/Game2048').then((m) => ({ default: m.Game2048 })));
 const ReflexGame = lazy(() => import('./games/arcade/ReflexGame').then((m) => ({ default: m.ReflexGame })));
 const WordleGame = lazy(() => import('./games/arcade/WordleGame').then((m) => ({ default: m.WordleGame })));
@@ -39,7 +42,9 @@ import {
 import { soundManager } from './utils/soundManager';
 
 type ViewMode = 'home' | ArcadeGameType;
+type ArcadeFilter = 'all' | 'action' | 'puzzle' | 'strategy';
 const VALID_ARCADE_GAMES: ReadonlySet<string> = new Set([
+  'breaker',
   '2048',
   'reflex',
   'wordle',
@@ -65,6 +70,7 @@ function PartyArcadeApp() {
   const [joinCodePrefill, setJoinCodePrefill] = useState('');
   const [badgesOpen, setBadgesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [arcadeFilter, setArcadeFilter] = useState<ArcadeFilter>('all');
   const [unlocked, setUnlocked] = useState<AchievementId[]>(() => getUnlockedAchievements());
   const [badgeToast, setBadgeToast] = useState<AchievementId | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -249,6 +255,8 @@ function PartyArcadeApp() {
               subscribeUndo={party.subscribeDrawUndo}
               subscribeClear={party.subscribeDrawClear}
             />
+          ) : view === 'breaker' ? (
+            <CyberBreakerGame />
           ) : view === '2048' ? (
             <Game2048 />
           ) : view === 'reflex' ? (
@@ -264,84 +272,70 @@ function PartyArcadeApp() {
           ) : view === 'mines' ? (
             <MinesweeperGame />
           ) : (
-            <div className="space-y-10">
-              {/* Hero */}
+            <div className="space-y-8 sm:space-y-10">
+              {/* Compact Hero */}
               <motion.section
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.35 }}
-                className="mx-auto max-w-3xl text-center"
+                className="mx-auto max-w-3xl text-center pt-1"
               >
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-arcade-blue/40 bg-arcade-blue/10 px-3.5 py-1 text-xs font-bold tracking-widest text-arcade-blue">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-arcade-blue/40 bg-arcade-blue/10 px-3.5 py-1 text-[11px] font-bold tracking-widest text-arcade-blue">
                   <Sparkles className="h-3.5 w-3.5" />
                   {t.home.heroEyebrow}
                 </span>
-                <h1 className="mt-4 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl lg:text-6xl">
+                <h1 className="mt-3.5 font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
                   {t.home.heroTitle}
                 </h1>
-                <p className="mt-4 text-base text-slate-300 sm:text-lg leading-relaxed">
+                <p className="mt-3 text-sm text-slate-300 sm:text-base leading-relaxed max-w-2xl mx-auto">
                   {t.home.heroSubtitle}
                 </p>
               </motion.section>
 
-              {/* Dual Mode Hub Cards */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {/* PartyBox Card */}
-                <motion.section
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: 0.05 }}
-                  className="glass-panel relative overflow-hidden border-arcade-blue/40 p-6 sm:p-8 flex flex-col justify-between"
-                >
-                  <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-arcade-blue/15 blur-3xl pointer-events-none" />
-                  <div>
-                    <div className="mb-4 flex items-center justify-between">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-arcade-blue/15 text-arcade-blue shadow-glowBlue">
-                        <Users className="h-6 w-6" />
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-arcade-card border border-arcade-border px-3 py-1 text-xs font-semibold text-slate-300">
-                        <Tv className="h-3.5 w-3.5 text-arcade-coral" />
-                        <QrCode className="h-3.5 w-3.5 text-arcade-blue" />
-                        LIVE
-                      </span>
+              {/* PartyBox — Full-Width Symmetrical Showcase */}
+              <motion.section
+                data-testid="partybox-section"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.05 }}
+                className="glass-panel relative overflow-hidden border-arcade-blue/35 p-5 sm:p-7"
+              >
+                <div className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-arcade-blue/15 blur-3xl" />
+                <div className="pointer-events-none absolute -left-16 -bottom-16 h-44 w-44 rounded-full bg-arcade-coral/10 blur-3xl" />
+
+                <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex items-start gap-4">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-arcade-blue/15 text-arcade-blue shadow-glowBlue">
+                      <Users className="h-6 w-6" />
                     </div>
-                    <h2 className="font-display text-3xl font-bold text-white">{t.home.partyboxTitle}</h2>
-                    <p className="mt-2 text-sm text-slate-300 sm:text-base">{t.home.partyboxDesc}</p>
-
-                    <ul className="mt-4 space-y-1.5">
-                      {t.home.partyboxFeatures.map((feat) => (
-                        <li key={feat} className="flex items-center gap-2 text-sm text-slate-200">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-arcade-blue" />
-                          {feat}
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                      {(['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4Online'] as const).map((g) => {
-                        const emoji = {
-                          trivia: '⚡',
-                          imposter: '🕵️',
-                          draw: '🎨',
-                          likely: '👀',
-                          duel: '🏁',
-                          c4Online: '🔵',
-                        }[g];
-                        return (
-                          <div key={g} className="rounded-xl border border-arcade-border bg-arcade-card/60 p-3">
-                            <span className="text-xl">{emoji}</span>
-                            <p className="mt-1 text-xs font-bold text-white">{t.home.games[g].name}</p>
-                          </div>
-                        );
-                      })}
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="font-display text-2xl font-bold text-white sm:text-3xl">
+                          {t.home.partyboxTitle}
+                        </h2>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-arcade-blue/40 bg-arcade-bg/80 px-2.5 py-0.5 text-[11px] font-bold text-arcade-blue">
+                          <Tv className="h-3 w-3 text-arcade-coral" />
+                          <QrCode className="h-3 w-3 text-arcade-blue" />
+                          LIVE
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-slate-300 max-w-xl">{t.home.partyboxDesc}</p>
+                      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
+                        {t.home.partyboxFeatures.map((feat) => (
+                          <span key={feat} className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-arcade-blue" />
+                            {feat}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+                  <div className="flex flex-col gap-2.5 sm:flex-row lg:shrink-0">
                     <button
                       data-testid="open-host-modal"
                       onClick={() => openHostModal('trivia')}
-                      className="btn-primary flex-1 py-3.5"
+                      className="btn-primary py-3 px-6 whitespace-nowrap"
                     >
                       {t.home.createRoomBtn}
                       <ArrowRight className="h-4 w-4" />
@@ -353,74 +347,234 @@ function PartyArcadeApp() {
                         soundManager.click();
                         setJoinModalOpen(true);
                       }}
-                      className="btn-coral flex-1 py-3.5"
+                      className="btn-coral py-3 px-6 whitespace-nowrap"
                     >
                       {t.home.joinRoomBtn}
                     </button>
                   </div>
-                </motion.section>
+                </div>
 
-                {/* Pocket Arcade Card */}
-                <motion.section
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: 0.1 }}
-                  className="glass-panel relative overflow-hidden border-arcade-neon/35 p-6 sm:p-8 flex flex-col justify-between"
-                >
-                  <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-arcade-neon/10 blur-3xl pointer-events-none" />
-                  <div>
-                    <div className="mb-4 flex items-center justify-between">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-arcade-neon/15 text-arcade-neon shadow-glowLime">
-                        <Gamepad2 className="h-6 w-6" />
-                      </div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-arcade-lime/10 border border-arcade-neon/40 px-3 py-1 text-xs font-bold text-arcade-neon">
-                        <Zap className="h-3.5 w-3.5" />
-                        PWA · OFFLINE
+                {/* Clickable 6-card PartyBox game strip (6x1 desktop, 3x2 tablet, 2x3 mobile) */}
+                <div className="relative mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                  {(
+                    [
+                      { key: 'trivia', game: 'trivia', emoji: '⚡', accent: 'hover:border-arcade-blue/70' },
+                      { key: 'imposter', game: 'imposter', emoji: '🕵️', accent: 'hover:border-arcade-purple/70' },
+                      { key: 'draw', game: 'draw', emoji: '🎨', accent: 'hover:border-arcade-coral/70' },
+                      { key: 'likely', game: 'likely', emoji: '👀', accent: 'hover:border-arcade-gold/70' },
+                      { key: 'duel', game: 'duel', emoji: '🏁', accent: 'hover:border-arcade-neon/70' },
+                      { key: 'c4Online', game: 'c4', emoji: '🔵', accent: 'hover:border-sky-400/70' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => openHostModal(item.game)}
+                      className={`group flex flex-col items-start gap-2 rounded-xl border border-arcade-border/90 bg-arcade-card/75 p-3.5 text-left transition-all hover:bg-arcade-card hover:-translate-y-0.5 ${item.accent}`}
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-arcade-bg/90 text-xl transition-transform group-hover:scale-110">
+                        {item.emoji}
                       </span>
-                    </div>
-                    <h2 className="font-display text-3xl font-bold text-white">{t.home.arcadeTitle}</h2>
-                    <p className="mt-2 text-sm text-slate-300 sm:text-base">{t.home.arcadeDesc}</p>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white leading-tight truncate">
+                          {t.home.games[item.key].name}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </motion.section>
 
-                    <div className="mt-5 grid grid-cols-1 gap-3">
-                      {(
-                        [
-                          { id: '2048' as const, key: 'g2048' as const, icon: '🧩', accent: 'hover:border-arcade-blue' },
-                          { id: 'reflex' as const, key: 'reflex' as const, icon: '⚡', accent: 'hover:border-arcade-coral' },
-                          { id: 'wordle' as const, key: 'wordle' as const, icon: '📝', accent: 'hover:border-arcade-neon' },
-                          { id: 'memory' as const, key: 'memory' as const, icon: '🃏', accent: 'hover:border-arcade-purple' },
-                          { id: 'c4' as const, key: 'c4' as const, icon: '🦀', accent: 'hover:border-amber-400' },
-                          { id: 'snake' as const, key: 'snake' as const, icon: '🐍', accent: 'hover:border-arcade-lime' },
-                          { id: 'mines' as const, key: 'mines' as const, icon: '💣', accent: 'hover:border-arcade-coral' },
-                        ]
-                      ).map((item) => (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            soundManager.click();
-                            navigateView(item.id);
-                          }}
-                          className={`flex items-center justify-between gap-4 rounded-2xl border border-arcade-border bg-arcade-card/80 p-4 text-left transition-all ${item.accent} hover:bg-arcade-card group`}
-                        >
-                          <div className="flex items-center gap-3.5">
-                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-arcade-bg text-2xl">
-                              {item.icon}
-                            </span>
-                            <div>
-                              <h3 className="font-display text-lg font-bold text-white">
-                                {t.home.games[item.key].name}
-                              </h3>
-                              <p className="text-xs text-slate-300 sm:text-sm">
-                                {t.home.games[item.key].desc}
-                              </p>
-                            </div>
-                          </div>
-                          <ArrowRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-white" />
-                        </button>
-                      ))}
+              {/* Pocket Arcade — Balanced 4x2 Showcase Grid */}
+              <motion.section
+                data-testid="pocket-arcade-section"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.1 }}
+                className="space-y-4"
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between px-1">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-arcade-neon/15 text-arcade-neon shadow-glowLime">
+                      <Gamepad2 className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-2xl font-bold text-white sm:text-3xl">
+                          {t.home.arcadeTitle}
+                        </h2>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-arcade-neon/40 bg-arcade-lime/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-arcade-neon">
+                          <Zap className="h-3 w-3" />
+                          PWA · OFFLINE
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">{t.home.arcadeDesc}</p>
                     </div>
                   </div>
-                </motion.section>
-              </div>
+
+                  {/* Clean category filter pills */}
+                  <div
+                    className="flex flex-wrap items-center gap-1 rounded-xl border border-arcade-border bg-arcade-surface/85 p-1 self-start sm:self-auto"
+                    role="group"
+                    aria-label={t.home.arcadeTitle}
+                  >
+                    {(
+                      [
+                        { id: 'all', label: t.home.filterAll },
+                        { id: 'action', label: t.home.filterAction },
+                        { id: 'puzzle', label: t.home.filterPuzzle },
+                        { id: 'strategy', label: t.home.filterStrategy },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        aria-pressed={arcadeFilter === f.id}
+                        onClick={() => {
+                          soundManager.click();
+                          setArcadeFilter(f.id);
+                        }}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                          arcadeFilter === f.id
+                            ? 'bg-arcade-neon text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {(
+                    [
+                      {
+                        id: 'breaker' as const,
+                        key: 'breaker' as const,
+                        category: 'action' as const,
+                        icon: '🚀',
+                        badge: t.home.badgeNew,
+                        badgeClass: 'border-arcade-coral/50 bg-arcade-coral/15 text-arcade-coral',
+                        accent: 'hover:border-arcade-coral/70 hover:shadow-glowCoral',
+                        glow: 'from-arcade-coral/15 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'c4' as const,
+                        key: 'c4' as const,
+                        category: 'strategy' as const,
+                        icon: '🦀',
+                        badge: t.home.badgeWasm,
+                        badgeClass: 'border-amber-400/50 bg-amber-400/15 text-amber-300',
+                        accent: 'hover:border-amber-400/70',
+                        glow: 'from-amber-400/12 via-transparent to-transparent',
+                      },
+                      {
+                        id: '2048' as const,
+                        key: 'g2048' as const,
+                        category: 'puzzle' as const,
+                        icon: '🧩',
+                        badge: t.home.badgeDaily,
+                        badgeClass: 'border-arcade-blue/50 bg-arcade-blue/15 text-arcade-blue',
+                        accent: 'hover:border-arcade-blue/70 hover:shadow-glowBlue',
+                        glow: 'from-arcade-blue/12 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'wordle' as const,
+                        key: 'wordle' as const,
+                        category: 'puzzle' as const,
+                        icon: '📝',
+                        badge: t.home.badgeDaily,
+                        badgeClass: 'border-arcade-neon/50 bg-arcade-lime/15 text-arcade-neon',
+                        accent: 'hover:border-arcade-neon/70 hover:shadow-glowLime',
+                        glow: 'from-arcade-neon/10 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'reflex' as const,
+                        key: 'reflex' as const,
+                        category: 'action' as const,
+                        icon: '⚡',
+                        badge: null,
+                        badgeClass: '',
+                        accent: 'hover:border-arcade-coral/60',
+                        glow: 'from-arcade-coral/10 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'snake' as const,
+                        key: 'snake' as const,
+                        category: 'action' as const,
+                        icon: '🐍',
+                        badge: t.home.badgeCanvas,
+                        badgeClass: 'border-arcade-lime/50 bg-arcade-lime/10 text-arcade-neon',
+                        accent: 'hover:border-arcade-lime/70',
+                        glow: 'from-arcade-lime/10 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'memory' as const,
+                        key: 'memory' as const,
+                        category: 'puzzle' as const,
+                        icon: '🃏',
+                        badge: t.home.badgeDaily,
+                        badgeClass: 'border-arcade-purple/50 bg-arcade-purple/15 text-purple-300',
+                        accent: 'hover:border-arcade-purple/70',
+                        glow: 'from-arcade-purple/12 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'mines' as const,
+                        key: 'mines' as const,
+                        category: 'strategy' as const,
+                        icon: '💣',
+                        badge: null,
+                        badgeClass: '',
+                        accent: 'hover:border-slate-400/70',
+                        glow: 'from-slate-400/10 via-transparent to-transparent',
+                      },
+                    ]
+                  )
+                    .filter((item) => arcadeFilter === 'all' || item.category === arcadeFilter)
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          soundManager.click();
+                          navigateView(item.id);
+                        }}
+                        className={`group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-arcade-border bg-arcade-surface/85 p-5 text-left transition-all hover:-translate-y-0.5 hover:bg-arcade-card/90 ${item.accent}`}
+                      >
+                        <div
+                          className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${item.glow} opacity-60 transition-opacity group-hover:opacity-100`}
+                        />
+                        <div className="relative space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="flex h-12 w-12 items-center justify-center rounded-xl border border-arcade-border/80 bg-arcade-bg text-2xl transition-transform group-hover:scale-110">
+                              {item.icon}
+                            </span>
+                            {item.badge && (
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${item.badgeClass}`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <h3 className="font-display text-lg font-bold text-white">
+                              {t.home.games[item.key].name}
+                            </h3>
+                            <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                              {t.home.games[item.key].desc}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="relative mt-4 flex items-center gap-1.5 text-xs font-bold text-slate-400 transition-colors group-hover:text-white">
+                          <span>{t.home.playNow}</span>
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                        </div>
+                      </button>
+                    ))}
+                </div>
+              </motion.section>
             </div>
           )}
         </Suspense>
