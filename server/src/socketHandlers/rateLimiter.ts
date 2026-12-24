@@ -1,6 +1,9 @@
+import { redisStore } from '../redisClient.js';
+
 /**
- * Simple in-memory per-socket sliding-window rate limiter for Socket.io events
- * (e.g. draw strokes, emoji reactions, guesses, room creation).
+ * Per-socket rate limiter for Socket.io events.
+ * Uses in-memory sliding window for single-node/fallback mode and
+ * Redis INCR+PEXPIRE (`allowAsync`) when horizontally scaled with Redis.
  */
 export class SocketRateLimiter {
   private buckets = new Map<string, number[]>();
@@ -20,6 +23,16 @@ export class SocketRateLimiter {
     active.push(now);
     this.buckets.set(key, active);
     return true;
+  }
+
+  async allowAsync(socketId: string, event: string, maxEvents: number, windowMs: number): Promise<boolean> {
+    if (!redisStore.isRedisConnected()) {
+      return this.allow(socketId, event, maxEvents, windowMs);
+    }
+    const windowBucket = Math.floor(Date.now() / windowMs);
+    const key = `rl:${event}:${socketId}:${windowBucket}`;
+    const count = await redisStore.incrWithExpiry(key, windowMs);
+    return count <= maxEvents;
   }
 
   cleanupSocket(socketId: string): void {

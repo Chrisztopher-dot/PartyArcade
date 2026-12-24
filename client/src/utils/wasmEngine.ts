@@ -17,6 +17,36 @@ export interface AiMoveResult {
 
 let cachedExports: WasmExports | null = null;
 let loadAttempted = false;
+let workerInstance: Worker | null = null;
+let workerSeq = 0;
+const pendingWorker = new Map<
+  number,
+  (res: { ok: boolean; col?: number; nodes?: number; timeMs?: number }) => void
+>();
+
+function getWorker(): Worker | null {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
+  if (workerInstance) return workerInstance;
+  try {
+    const w = new Worker(new URL('../workers/c4Worker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (event: MessageEvent<{ id: number; ok: boolean; col?: number; nodes?: number; timeMs?: number }>) => {
+      const resolver = pendingWorker.get(event.data.id);
+      if (resolver) {
+        pendingWorker.delete(event.data.id);
+        resolver(event.data);
+      }
+    };
+    w.onerror = () => {
+      for (const resolver of pendingWorker.values()) resolver({ ok: false });
+      pendingWorker.clear();
+      workerInstance = null;
+    };
+    workerInstance = w;
+    return w;
+  } catch {
+    return null;
+  }
+}
 
 export async function loadWasmEngine(): Promise<WasmExports | null> {
   if (cachedExports) return cachedExports;
@@ -83,7 +113,6 @@ function fallbackMove(board: ConnectFourBoard, aiPlayer: CellValue): number {
     return false;
   };
 
-  // Win if possible
   for (const col of order) {
     const r = findRow(col);
     if (r === -1) continue;
@@ -92,7 +121,6 @@ function fallbackMove(board: ConnectFourBoard, aiPlayer: CellValue): number {
     board[r][col] = 0;
     if (win) return col;
   }
-  // Block immediate opponent win
   for (const col of order) {
     const r = findRow(col);
     if (r === -1) continue;
@@ -110,8 +138,28 @@ export async function computeConnectFourAiMove(
   aiPlayer: CellValue = 2
 ): Promise<AiMoveResult> {
   const start = performance.now();
-  const wasm = await loadWasmEngine();
 
+  // Offload Rust/WASM search to a Web Worker so depth 6 never blocks UI rendering
+  const worker = getWorker();
+  if (worker) {
+    const workerResult = await new Promise<{ ok: boolean; col?: number; nodes?: number; timeMs?: number }>(
+      (resolve) => {
+        const id = ++workerSeq;
+        pendingWorker.set(id, resolve);
+        worker.postMessage({ id, board, depth, aiPlayer });
+      }
+    );
+    if (workerResult.ok && typeof workerResult.col === 'number') {
+      return {
+        col: workerResult.col,
+        engine: 'rust-wasm',
+        nodes: workerResult.nodes ?? 0,
+        timeMs: workerResult.timeMs ?? Math.round((performance.now() - start) * 10) / 10,
+      };
+    }
+  }
+
+  const wasm = await loadWasmEngine();
   if (wasm) {
     wasm.reset_board();
     for (let r = 0; r < 6; r++) {

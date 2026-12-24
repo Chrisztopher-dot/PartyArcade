@@ -109,9 +109,31 @@ export function pickRandomDrawWord(
   return target[Math.floor(Math.random() * target.length)];
 }
 
-export function buildWordHint(word: string): string {
+/**
+ * Build an underscore hint with optional progressive revealed letter indices.
+ * Never reveals spaces as underscores.
+ */
+export function buildWordHint(word: string, revealedIndices: number[] = []): string {
+  const revealed = new Set(revealedIndices);
   return word
     .split('')
-    .map((ch) => (ch === ' ' ? '   ' : '_'))
+    .map((ch, idx) => {
+      if (ch === ' ') return '   ';
+      return revealed.has(idx) ? ch.toUpperCase() : '_';
+    })
     .join(' ');
+}
+
+/** Pick one unrevealed letter index without exposing the full word (keeps >=1 hidden for short words). */
+export function pickNextRevealIndex(word: string, revealedIndices: number[]): number | null {
+  const already = new Set(revealedIndices);
+  const candidates: number[] = [];
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] !== ' ' && !already.has(i)) {
+      candidates.push(i);
+    }
+  }
+  // Never reveal the entire word via hints
+  if (candidates.length <= 2) return null;
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }

@@ -1,17 +1,63 @@
-import { X } from 'lucide-react';
+import { Download, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/LanguageContext';
 import type { AchievementId } from '../types';
 import { ALL_ACHIEVEMENTS } from '../utils/achievements';
+import { exportProgressBackup, importProgressBackup } from '../utils/storage';
 
 interface AchievementsModalProps {
   open: boolean;
   onClose: () => void;
   unlocked: AchievementId[];
+  onProgressImported?: () => void;
 }
 
-export function AchievementsModal({ open, onClose, unlocked }: AchievementsModalProps) {
+export function AchievementsModal({ open, onClose, unlocked, onProgressImported }: AchievementsModalProps) {
   const { t } = useI18n();
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setStatusMsg(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, open]);
+
   if (!open) return null;
+
+  const handleExport = () => {
+    const json = exportProgressBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `partyarcade-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg(t.achievements.exportDone);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const ok = importProgressBackup(text);
+      if (ok) {
+        setStatusMsg(t.achievements.importDone);
+        onProgressImported?.();
+      } else {
+        setStatusMsg(t.achievements.importError);
+      }
+    } catch {
+      setStatusMsg(t.achievements.importError);
+    }
+  };
 
   return (
     <div
@@ -32,11 +78,7 @@ export function AchievementsModal({ open, onClose, unlocked }: AchievementsModal
             </h2>
             <p className="mt-1 text-sm text-slate-400">{t.achievements.subtitle}</p>
           </div>
-          <button
-            onClick={onClose}
-            className="btn-ghost p-2"
-            aria-label={t.app.close}
-          >
+          <button onClick={onClose} className="btn-ghost p-2" aria-label={t.app.close}>
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -66,6 +108,35 @@ export function AchievementsModal({ open, onClose, unlocked }: AchievementsModal
               </div>
             );
           })}
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-arcade-border pt-4">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleExport} className="btn-ghost py-1.5 text-xs">
+              <Download className="h-3.5 w-3.5 text-arcade-blue" />
+              {t.achievements.exportBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-ghost py-1.5 text-xs"
+            >
+              <Upload className="h-3.5 w-3.5 text-arcade-neon" />
+              {t.achievements.importBtn}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleImportFile(e)}
+            />
+          </div>
+          {statusMsg && (
+            <p className="text-xs font-semibold text-arcade-neon" aria-live="polite">
+              {statusMsg}
+            </p>
+          )}
         </div>
       </div>
     </div>

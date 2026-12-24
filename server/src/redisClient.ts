@@ -6,6 +6,11 @@ interface MemoryEntry {
   expiresAt: number | null;
 }
 
+interface MemoryListEntry {
+  items: string[];
+  expiresAt: number | null;
+}
+
 function maskRedisUrl(url: string): string {
   try {
     const u = new URL(url);
@@ -28,6 +33,8 @@ class RedisStore {
   private connected = false;
   private mode: 'redis' | 'memory' = 'memory';
   private memory = new Map<string, MemoryEntry>();
+  private memoryLists = new Map<string, MemoryListEntry>();
+  private memoryCounters = new Map<string, { count: number; expiresAt: number }>();
   private cleanupTimer: NodeJS.Timeout | null = null;
 
   async init(redisUrl?: string): Promise<void> {
@@ -100,6 +107,16 @@ class RedisStore {
           this.memory.delete(key);
         }
       }
+      for (const [key, entry] of this.memoryLists.entries()) {
+        if (entry.expiresAt !== null && entry.expiresAt <= now) {
+          this.memoryLists.delete(key);
+        }
+      }
+      for (const [key, entry] of this.memoryCounters.entries()) {
+        if (entry.expiresAt <= now) {
+          this.memoryCounters.delete(key);
+        }
+      }
     }, 60_000);
     this.cleanupTimer.unref();
   }
@@ -164,14 +181,24 @@ class RedisStore {
       }
     }
     this.memory.delete(key);
+    this.memoryLists.delete(key);
+    this.memoryCounters.delete(key);
   }
 
-  async keys(pattern: string): Promise<string[]> {
+  /**
+   * Non-blocking SCAN iterator replacement for Redis KEYS (avoids O(N) blocking).
+   */
+  async scanKeys(pattern: string, maxKeys = 5000): Promise<string[]> {
     if (this.isRedisConnected() && this.client) {
       try {
-        return await this.client.keys(pattern);
+        const out: string[] = [];
+        for await (const key of this.client.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+          out.push(key);
+          if (out.length >= maxKeys) break;
+        }
+        return out;
       } catch (err) {
-        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis KEYS failed');
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis SCAN failed');
       }
     }
     const prefix = pattern.replace(/\*$/, '');
@@ -182,9 +209,124 @@ class RedisStore {
         this.memory.delete(k);
         continue;
       }
-      if (k.startsWith(prefix)) out.push(k);
+      if (k.startsWith(prefix)) {
+        out.push(k);
+        if (out.length >= maxKeys) break;
+      }
     }
     return out;
+  }
+
+  /** Backwards-compatible alias that delegates to non-blocking SCAN. */
+  async keys(pattern: string): Promise<string[]> {
+    return this.scanKeys(pattern);
+  }
+
+  // ---------------- Atomic List Ops (for Draw & Guess strokes) ----------------
+  async rPush(key: string, value: string, maxLen = 300, ttlSeconds?: number): Promise<number> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        const len = await this.client.rPush(key, value);
+        if (len > maxLen) {
+          await this.client.lTrim(key, len - maxLen, -1);
+        }
+        if (ttlSeconds && ttlSeconds > 0) {
+          await this.client.expire(key, ttlSeconds);
+        }
+        return Math.min(len, maxLen);
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis RPUSH failed, falling back to memory');
+      }
+    }
+    const now = Date.now();
+    let entry = this.memoryLists.get(key);
+    if (!entry || (entry.expiresAt !== null && entry.expiresAt <= now)) {
+      entry = { items: [], expiresAt: null };
+      this.memoryLists.set(key, entry);
+    }
+    entry.items.push(value);
+    if (entry.items.length > maxLen) {
+      entry.items.splice(0, entry.items.length - maxLen);
+    }
+    if (ttlSeconds && ttlSeconds > 0) {
+      entry.expiresAt = now + ttlSeconds * 1000;
+    }
+    return entry.items.length;
+  }
+
+  async lPopRight(key: string): Promise<string | null> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        return await this.client.rPop(key);
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis RPOP failed');
+      }
+    }
+    const entry = this.memoryLists.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+      this.memoryLists.delete(key);
+      return null;
+    }
+    return entry.items.pop() ?? null;
+  }
+
+  async lRange(key: string, start = 0, stop = -1): Promise<string[]> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        return await this.client.lRange(key, start, stop);
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis LRANGE failed');
+      }
+    }
+    const entry = this.memoryLists.get(key);
+    if (!entry) return [];
+    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+      this.memoryLists.delete(key);
+      return [];
+    }
+    if (stop === -1) return entry.items.slice(start);
+    return entry.items.slice(start, stop + 1);
+  }
+
+  async lLen(key: string): Promise<number> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        return await this.client.lLen(key);
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis LLEN failed');
+      }
+    }
+    const entry = this.memoryLists.get(key);
+    if (!entry) return 0;
+    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+      this.memoryLists.delete(key);
+      return 0;
+    }
+    return entry.items.length;
+  }
+
+  // ---------------- Distributed Counter (for Rate Limiting) ----------------
+  async incrWithExpiry(key: string, windowMs: number): Promise<number> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        const count = await this.client.incr(key);
+        if (count === 1) {
+          await this.client.pExpire(key, windowMs);
+        }
+        return count;
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis INCR failed, falling back to memory');
+      }
+    }
+    const now = Date.now();
+    const existing = this.memoryCounters.get(key);
+    if (!existing || existing.expiresAt <= now) {
+      this.memoryCounters.set(key, { count: 1, expiresAt: now + windowMs });
+      return 1;
+    }
+    existing.count += 1;
+    return existing.count;
   }
 
   getStatus(): { mode: 'redis' | 'memory'; connected: boolean } {

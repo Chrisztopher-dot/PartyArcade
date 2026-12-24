@@ -10,8 +10,9 @@ import { config } from './config.js';
 import { logger } from './logger.js';
 import { redisStore } from './redisClient.js';
 import { roomManager } from './roomManager.js';
-import { RoomCodeSchema, TriviaQuerySchema } from './schemas.js';
+import { GeneratePackSchema, RoomCodeSchema, TriviaQuerySchema } from './schemas.js';
 import { getContentStatus } from './services/contentPackService.js';
+import { generateThemedPack } from './services/customPackService.js';
 import { fetchTriviaQuestions } from './services/triviaService.js';
 import { registerSocketHandlers } from './socketHandlers/index.js';
 
@@ -85,6 +86,21 @@ app.get('/health', async (_req, res) => {
 app.get('/api/content/status', apiLimiter, async (_req, res) => {
   const status = await getContentStatus();
   res.json(status);
+});
+
+app.post('/api/packs/generate', apiLimiter, async (req, res) => {
+  const parsed = GeneratePackSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'Invalid pack request', details: parsed.error.issues });
+    return;
+  }
+  const result = await generateThemedPack(parsed.data);
+  if (!result.ok) {
+    const status = result.error === 'LLM_NOT_CONFIGURED' ? 503 : 502;
+    res.status(status).json(result);
+    return;
+  }
+  res.json(result);
 });
 
 app.get('/api/trivia', apiLimiter, async (req, res) => {

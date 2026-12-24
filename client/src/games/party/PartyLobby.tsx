@@ -5,23 +5,26 @@ import {
   LogOut,
   Monitor,
   Play,
+  Sparkles,
   UserX,
   Users,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ReactionBar, ReactionOverlay } from '../../components/ReactionOverlay';
+import type { RoomSettingsUpdate } from '../../hooks/usePartySocket';
 import { useI18n } from '../../i18n/LanguageContext';
 import type {
+  DrawPreviewSegment,
   DrawStroke,
   FloatingReaction,
   GameType,
-  Language,
   PublicRoomState,
   TriviaCategory,
   TriviaDifficulty,
 } from '../../types';
 import { soundManager } from '../../utils/soundManager';
+import { ConnectFourPartyView } from './ConnectFourPartyView';
 import { DrawGuessView } from './DrawGuessView';
 import { ImposterView } from './ImposterView';
 import { MostLikelyView } from './MostLikelyView';
@@ -33,14 +36,8 @@ interface PartyLobbyProps {
   playerId: string;
   reactions: FloatingReaction[];
   error: string | null;
-  onUpdateSettings: (updates: {
-    language?: Language;
-    selectedGame?: GameType;
-    tournamentMode?: boolean;
-    triviaCategory?: TriviaCategory;
-    triviaDifficulty?: TriviaDifficulty;
-    triviaRounds?: number;
-  }) => void;
+  serverTimeOffsetMs: number;
+  onUpdateSettings: (updates: RoomSettingsUpdate) => void;
   onStartGame: (game?: GameType) => void;
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
@@ -50,13 +47,17 @@ interface PartyLobbyProps {
   onImposterReady: () => void;
   onImposterVote: (targetId: string) => void;
   onLikelyVote: (targetId: string) => void;
-  onDuelTap: () => void;
+  onDuelTap: (clientElapsedMs?: number) => void;
+  onC4Move: (col: number) => void;
   onSendStroke: (stroke: DrawStroke) => void;
+  onSendPreview: (seg: DrawPreviewSegment) => void;
   onUndoStroke: () => void;
   onClearCanvas: () => void;
   onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
   onReact: (emoji: string) => void;
   subscribeStroke: (fn: (stroke: DrawStroke) => void) => () => void;
+  subscribePreview: (fn: (seg: DrawPreviewSegment) => void) => () => void;
+  subscribeUndo: (fn: (strokeId: string) => void) => () => void;
   subscribeClear: (fn: () => void) => () => void;
 }
 
@@ -71,11 +72,36 @@ const CATEGORIES: TriviaCategory[] = [
   'culture',
 ];
 const DIFFICULTIES: TriviaDifficulty[] = ['any', 'easy', 'medium', 'hard'];
+const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4'];
 
 export function PartyLobby(props: PartyLobbyProps) {
-  const { room, playerId, reactions, error } = props;
+  const { room, playerId, reactions, error, serverTimeOffsetMs } = props;
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [customWordsDraft, setCustomWordsDraft] = useState(room.settings.customWords?.join(', ') ?? '');
+  const [aiTopic, setAiTopic] = useState('');
+  const [aiStatus, setAiStatus] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [llmEnabled, setLlmEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    setCustomWordsDraft(room.settings.customWords?.join(', ') ?? '');
+  }, [room.settings.customWords]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/content/status')
+      .then((r) => r.json())
+      .then((d: { llmConfigured?: boolean }) => {
+        if (active) setLlmEnabled(Boolean(d.llmConfigured));
+      })
+      .catch(() => {
+        if (active) setLlmEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostPlayerId === playerId;
@@ -98,13 +124,60 @@ export function PartyLobby(props: PartyLobbyProps) {
     }
   };
 
+  const handleSaveCustomWords = () => {
+    const words = customWordsDraft
+      .split(/[,\n]+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 2)
+      .slice(0, 60);
+    soundManager.click();
+    props.onUpdateSettings({ customWords: words });
+  };
+
+  const handleGenerateAiPack = async () => {
+    const topic = aiTopic.trim();
+    if (topic.length < 2) return;
+    const kind = room.selectedGame === 'trivia' ? 'trivia' : room.selectedGame === 'imposter' ? 'imposter' : 'draw';
+    setAiBusy(true);
+    setAiStatus(null);
+    try {
+      const res = await fetch('/api/packs/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic,
+          language: room.settings.language,
+          kind,
+          amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
+          roomCode: room.code,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; words?: string[] };
+      if (!data.ok) {
+        setAiStatus(data.error === 'LLM_NOT_CONFIGURED' ? t.party.aiPackMissing : t.party.errors.GENERIC);
+      } else {
+        if (data.words && data.words.length > 0) {
+          setCustomWordsDraft(data.words.join(', '));
+          props.onUpdateSettings({ customWords: data.words });
+        }
+        setAiStatus(t.party.aiPackSuccess);
+        soundManager.correct();
+      }
+    } catch {
+      setAiStatus(t.party.errors.CONNECTION_ERROR);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const errorMessage = error
     ? t.party.errors[error as keyof typeof t.party.errors] || t.party.errors.GENERIC
     : null;
 
   const canStart =
     ((room.selectedGame === 'trivia' || room.selectedGame === 'duel') && contestants.length >= 1) ||
-    ((room.selectedGame === 'draw' || room.selectedGame === 'likely') && contestants.length >= 2) ||
+    ((room.selectedGame === 'draw' || room.selectedGame === 'likely' || room.selectedGame === 'c4') &&
+      contestants.length >= 2) ||
     (room.selectedGame === 'imposter' && contestants.length >= 3);
 
   const minHint =
@@ -116,7 +189,36 @@ export function PartyLobby(props: PartyLobbyProps) {
           ? t.party.minPlayersDraw
           : room.selectedGame === 'likely'
             ? t.party.minPlayersLikely
-            : t.party.minPlayersImposter;
+            : room.selectedGame === 'c4'
+              ? t.party.minPlayersC4
+              : t.party.minPlayersImposter;
+
+  const handleRematch = () => {
+    soundManager.click();
+    props.onStartGame(room.selectedGame);
+  };
+
+  const handleRandomNext = () => {
+    const eligible = GAME_KEYS.filter((g) => {
+      if (g === room.selectedGame) return false;
+      if (g === 'imposter') return contestants.length >= 3;
+      if (g === 'draw' || g === 'likely' || g === 'c4') return contestants.length >= 2;
+      return contestants.length >= 1;
+    });
+    const next = eligible.length > 0 ? eligible[Math.floor(Math.random() * eligible.length)] : room.selectedGame;
+    soundManager.click();
+    props.onStartGame(next);
+  };
+
+  const gameLabel = (g: GameType) => (g === 'c4' ? t.home.games.c4Online : t.home.games[g]);
+  const gameIcons: Record<GameType, string> = {
+    trivia: '⚡',
+    imposter: '🕵️',
+    draw: '🎨',
+    likely: '👀',
+    duel: '🏁',
+    c4: '🔵',
+  };
 
   return (
     <div className="space-y-5 pb-10">
@@ -171,9 +273,12 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
               onAnswer={props.onTriviaAnswer}
               onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
             />
           )}
           {room.gameState.type === 'imposter' && (
@@ -182,9 +287,13 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
               onReadyToVote={props.onImposterReady}
               onVote={props.onImposterVote}
+              onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
             />
           )}
           {room.gameState.type === 'draw' && (
@@ -193,13 +302,20 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
               onSendStroke={props.onSendStroke}
+              onSendPreview={props.onSendPreview}
               onUndoStroke={props.onUndoStroke}
               onClearCanvas={props.onClearCanvas}
               onSubmitGuess={props.onSubmitGuess}
+              onSkipRound={props.onSkipRound}
               subscribeStroke={props.subscribeStroke}
+              subscribePreview={props.subscribePreview}
+              subscribeUndo={props.subscribeUndo}
               subscribeClear={props.subscribeClear}
               onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
             />
           )}
           {room.gameState.type === 'likely' && (
@@ -208,9 +324,12 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
               onVote={props.onLikelyVote}
               onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
             />
           )}
           {room.gameState.type === 'duel' && (
@@ -219,8 +338,23 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
               onTap={props.onDuelTap}
+              onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
+            />
+          )}
+          {room.gameState.type === 'c4' && (
+            <ConnectFourPartyView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              onMove={props.onC4Move}
+              onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
             />
           )}
         </>
@@ -334,10 +468,9 @@ export function PartyLobby(props: PartyLobbyProps) {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {(['trivia', 'imposter', 'draw', 'likely', 'duel'] as const).map((gameKey) => {
+              {GAME_KEYS.map((gameKey) => {
                 const selected = room.selectedGame === gameKey;
-                const info = t.home.games[gameKey];
-                const icons = { trivia: '⚡', imposter: '🕵️', draw: '🎨', likely: '👀', duel: '🏁' };
+                const info = gameLabel(gameKey);
                 return (
                   <button
                     key={gameKey}
@@ -352,7 +485,7 @@ export function PartyLobby(props: PartyLobbyProps) {
                         : 'border-arcade-border bg-arcade-card/60 hover:border-slate-500'
                     } disabled:cursor-default`}
                   >
-                    <span className="text-3xl">{icons[gameKey]}</span>
+                    <span className="text-3xl">{gameIcons[gameKey]}</span>
                     <h3 className="mt-2 font-display text-lg font-bold text-white">{info.name}</h3>
                     <p className="mt-1 text-xs text-slate-300 leading-snug">{info.desc}</p>
                   </button>
@@ -394,8 +527,9 @@ export function PartyLobby(props: PartyLobbyProps) {
               </button>
             </div>
 
+            {/* Per-game settings */}
             {room.selectedGame === 'trivia' && (
-              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.category}
@@ -451,8 +585,178 @@ export function PartyLobby(props: PartyLobbyProps) {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.roundSeconds}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.triviaSeconds ?? 15}
+                    onChange={(e) => props.onUpdateSettings({ triviaSeconds: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {[10, 15, 20, 30].map((s) => (
+                      <option key={s} value={s}>
+                        {s}s
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
+
+            {room.selectedGame === 'imposter' && (
+              <div className="space-y-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-400">
+                      {t.party.discussSeconds}
+                    </label>
+                    <select
+                      disabled={!isHost}
+                      value={room.settings.imposterDiscussSeconds ?? 90}
+                      onChange={(e) =>
+                        props.onUpdateSettings({ imposterDiscussSeconds: Number(e.target.value) })
+                      }
+                      className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                    >
+                      {[60, 90, 120].map((s) => (
+                        <option key={s} value={s}>
+                          {s}s
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-400">
+                      {t.party.imposterCountLabel}
+                    </label>
+                    <select
+                      disabled={!isHost}
+                      value={room.settings.imposterCount ?? 1}
+                      onChange={(e) =>
+                        props.onUpdateSettings({ imposterCount: Number(e.target.value) as 1 | 2 })
+                      }
+                      className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                    >
+                      <option value={1}>1</option>
+                      <option value={2}>2 ({t.party.imposterCountHint})</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {room.selectedGame === 'draw' && (
+              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.drawRoundsLabel}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.drawRoundsPerPlayer ?? 1}
+                    onChange={(e) =>
+                      props.onUpdateSettings({ drawRoundsPerPlayer: Number(e.target.value) })
+                    }
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    {t.party.roundSeconds}
+                  </label>
+                  <select
+                    disabled={!isHost}
+                    value={room.settings.drawSeconds ?? 60}
+                    onChange={(e) => props.onUpdateSettings({ drawSeconds: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white"
+                  >
+                    {[45, 60, 90].map((s) => (
+                      <option key={s} value={s}>
+                        {s}s
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {room.selectedGame === 'likely' && (
+              <div className="rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
+                <label className="mb-1 block text-xs font-semibold text-slate-400">{t.party.rounds}</label>
+                <select
+                  disabled={!isHost}
+                  value={room.settings.likelyRounds ?? 5}
+                  onChange={(e) => props.onUpdateSettings({ likelyRounds: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white sm:w-40"
+                >
+                  {[5, 8, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Custom word pack + Optional AI Theme Pack */}
+            {isHost && (room.selectedGame === 'draw' || room.selectedGame === 'imposter') && (
+              <div className="rounded-2xl border border-arcade-border bg-arcade-card/40 p-4 space-y-2.5">
+                <label className="block text-xs font-semibold text-slate-300">
+                  {t.party.customWordsLabel}
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={customWordsDraft}
+                    onChange={(e) => setCustomWordsDraft(e.target.value)}
+                    placeholder={t.party.customWordsPlaceholder}
+                    className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
+                  />
+                  <button type="button" onClick={handleSaveCustomWords} className="btn-ghost py-2 text-xs">
+                    {t.party.customWordsApply}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isHost &&
+              llmEnabled &&
+              (room.selectedGame === 'trivia' ||
+                room.selectedGame === 'draw' ||
+                room.selectedGame === 'imposter') && (
+                <div className="rounded-2xl border border-arcade-purple/40 bg-arcade-purple/10 p-4 space-y-2">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-purple-200">
+                    <Sparkles className="h-3.5 w-3.5 text-arcade-gold" />
+                    {t.party.aiPackTitle}
+                  </p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={aiTopic}
+                      onChange={(e) => setAiTopic(e.target.value)}
+                      placeholder={t.party.aiPackPlaceholder}
+                      className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={aiBusy || aiTopic.trim().length < 2}
+                      onClick={handleGenerateAiPack}
+                      className="btn-primary py-2 text-xs"
+                    >
+                      {aiBusy ? t.app.loading : t.party.aiPackBtn}
+                    </button>
+                  </div>
+                  {aiStatus && <p className="text-xs text-arcade-neon">{aiStatus}</p>}
+                </div>
+              )}
 
             {errorMessage && (
               <p className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 px-4 py-2.5 text-sm text-arcade-coral">

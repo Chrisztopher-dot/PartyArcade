@@ -1,5 +1,5 @@
-import { Cpu, RotateCcw, Users } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Cpu, Globe, RotateCcw, Users } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   C4_COLS,
@@ -17,7 +17,11 @@ import {
   type ConnectFourBoard,
 } from '../../utils/wasmEngine';
 
-export function ConnectFourGame() {
+interface ConnectFourGameProps {
+  onPlayOnline?: () => void;
+}
+
+export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
   const { t } = useI18n();
   const [board, setBoard] = useState<ConnectFourBoard>(() => createConnectFourBoard());
   const [turn, setTurn] = useState<CellValue>(1);
@@ -30,11 +34,27 @@ export function ConnectFourGame() {
   const [aiStats, setAiStats] = useState<AiMoveResult | null>(null);
   const [wasmActive, setWasmActive] = useState(false);
 
+  // Generation counter + timeout ref prevent stale AI moves after Reset / mode switch / unmount
+  const gameGenRef = useRef(0);
+  const aiTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     void loadWasmEngine().then((w) => setWasmActive(Boolean(w)));
+    return () => {
+      gameGenRef.current += 1;
+      if (aiTimerRef.current !== null) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
+    };
   }, []);
 
   const reset = useCallback(() => {
+    gameGenRef.current += 1;
+    if (aiTimerRef.current !== null) {
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = null;
+    }
     setBoard(createConnectFourBoard());
     setTurn(1);
     setWinner(0);
@@ -74,16 +94,18 @@ export function ConnectFourGame() {
     const afterHuman = applyMove(board, col, turn);
     if (!afterHuman || afterHuman.ended || mode !== 'ai') return;
 
+    const activeGen = gameGenRef.current;
     setThinking(true);
-    // Let React paint the player's drop before invoking Rust/WASM search
-    window.setTimeout(async () => {
+    aiTimerRef.current = window.setTimeout(async () => {
+      aiTimerRef.current = null;
       const ai = await computeConnectFourAiMove(afterHuman.board, depth, 2);
+      if (gameGenRef.current !== activeGen) return;
       setAiStats(ai);
       if (ai.col >= 0) {
         applyMove(afterHuman.board, ai.col, 2);
       }
       setThinking(false);
-    }, 80);
+    }, 60);
   };
 
   const isWinCell = (r: number, c: number) => winLine.some(([wr, wc]) => wr === r && wc === c);
@@ -164,7 +186,7 @@ export function ConnectFourGame() {
       )}
 
       {/* Status banner */}
-      <div className="mb-3 text-center text-sm font-bold">
+      <div className="mb-3 text-center text-sm font-bold" aria-live="polite">
         {winner ? (
           <span className={winner === 1 ? 'text-arcade-blue' : 'text-arcade-coral'}>
             {winner === 1
@@ -199,10 +221,20 @@ export function ConnectFourGame() {
                   cell === 0
                     ? 'border-arcade-border bg-arcade-bg/85 hover:border-arcade-blue/60'
                     : cell === 1
-                      ? 'border-sky-200 bg-arcade-blue shadow-glowBlue'
-                      : 'border-rose-200 bg-arcade-coral shadow-glowCoral'
+                      ? 'border-sky-200 bg-arcade-blue text-slate-950 shadow-glowBlue'
+                      : 'border-rose-200 bg-arcade-coral text-slate-950 shadow-glowCoral'
                 } ${isWinCell(r, c) ? 'ring-4 ring-arcade-neon scale-105' : ''}`}
-              />
+              >
+                {cell === 1 ? (
+                  <span className="text-xs font-bold sm:text-sm" aria-hidden="true">
+                    ●
+                  </span>
+                ) : cell === 2 ? (
+                  <span className="text-xs font-bold sm:text-sm" aria-hidden="true">
+                    ◆
+                  </span>
+                ) : null}
+              </button>
             ))
           )}
         </div>
@@ -213,11 +245,17 @@ export function ConnectFourGame() {
         </div>
       </div>
 
-      <div className="mt-4 flex justify-center">
+      <div className="mt-4 flex flex-wrap justify-center gap-2.5">
         <button onClick={reset} className="btn-ghost text-sm">
           <RotateCcw className="h-4 w-4" />
           {t.arcade.newGame}
         </button>
+        {onPlayOnline && (
+          <button onClick={onPlayOnline} className="btn-primary text-sm">
+            <Globe className="h-4 w-4" />
+            {t.arcade.c4.playOnline}
+          </button>
+        )}
       </div>
     </div>
   );

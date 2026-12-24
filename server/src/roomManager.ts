@@ -2,9 +2,12 @@ import crypto from 'node:crypto';
 import { logger } from './logger.js';
 import { redisStore } from './redisClient.js';
 import type {
+  C4Cell,
+  DrawStroke,
   GameType,
   Language,
   Player,
+  PublicC4State,
   PublicDrawState,
   PublicDuelState,
   PublicImposterState,
@@ -28,7 +31,62 @@ const PLAYER_COLORS = [
   '#f472b6',
 ];
 const ROOM_PREFIX = 'room:';
+const DRAW_STROKES_PREFIX = 'draw:strokes:';
 const ROOM_TTL = Number(process.env.ROOM_TTL_SECONDS) || 7200;
+const MAX_DRAW_STROKES = 300;
+
+export const C4_ROWS = 6;
+export const C4_COLS = 7;
+
+export function createEmptyC4Board(): C4Cell[][] {
+  return Array.from({ length: C4_ROWS }, () => Array<C4Cell>(C4_COLS).fill(0));
+}
+
+export function dropC4Piece(
+  board: C4Cell[][],
+  col: number,
+  player: 1 | 2
+): { board: C4Cell[][]; row: number } | null {
+  if (col < 0 || col >= C4_COLS) return null;
+  for (let r = C4_ROWS - 1; r >= 0; r--) {
+    if (board[r][col] === 0) {
+      const next = board.map((row) => [...row]) as C4Cell[][];
+      next[r][col] = player;
+      return { board: next, row: r };
+    }
+  }
+  return null;
+}
+
+export function findC4Winner(board: C4Cell[][]): { winner: 1 | 2; line: Array<[number, number]> } | null {
+  const dirs = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (let r = 0; r < C4_ROWS; r++) {
+    for (let c = 0; c < C4_COLS; c++) {
+      const p = board[r][c];
+      if (p === 0) continue;
+      for (const [dr, dc] of dirs) {
+        const line: Array<[number, number]> = [[r, c]];
+        for (let k = 1; k < 4; k++) {
+          const nr = r + dr * k;
+          const nc = c + dc * k;
+          if (nr < 0 || nr >= C4_ROWS || nc < 0 || nc >= C4_COLS || board[nr][nc] !== p) break;
+          line.push([nr, nc]);
+        }
+        if (line.length === 4) return { winner: p, line };
+      }
+    }
+  }
+  return null;
+}
+
+export function isC4Draw(board: C4Cell[][]): boolean {
+  return board[0].every((cell) => cell !== 0);
+}
 
 export function generateRoomCode(): string {
   let code = '';
@@ -106,6 +164,17 @@ export function isGuessMatch(guess: string, secretWord: string): boolean {
   return normalize(guess) === normalize(secretWord);
 }
 
+/** Compute latency-adjusted Reaction Duel elapsed ms safely. */
+export function resolveDuelElapsedMs(serverElapsedMs: number, clientElapsedMs?: number): number {
+  const safeServer = Math.max(1, Math.round(serverElapsedMs));
+  if (typeof clientElapsedMs !== 'number' || !Number.isFinite(clientElapsedMs)) {
+    return safeServer;
+  }
+  // Allow client monotonic clock to shave up to 350ms of network latency, never below 60ms.
+  const floor = Math.max(60, safeServer - 350);
+  return Math.round(Math.min(safeServer, Math.max(floor, clientElapsedMs)));
+}
+
 class RoomManager {
   async saveRoom(room: Room): Promise<void> {
     room.updatedAt = Date.now();
@@ -123,12 +192,51 @@ class RoomManager {
   }
 
   async deleteRoom(code: string): Promise<void> {
-    await redisStore.del(`${ROOM_PREFIX}${code.toUpperCase()}`);
+    const upper = code.toUpperCase();
+    await redisStore.del(`${ROOM_PREFIX}${upper}`);
+    await redisStore.del(`${DRAW_STROKES_PREFIX}${upper}`);
   }
 
   async countActiveRooms(): Promise<number> {
-    const keys = await redisStore.keys(`${ROOM_PREFIX}*`);
-    return keys.length;
+    const keys = await redisStore.scanKeys(`${ROOM_PREFIX}*`);
+    return keys.filter((k) => !k.startsWith('room:custom')).length;
+  }
+
+  // ---------------- Atomic Redis List Ops for Draw Strokes ----------------
+  async pushDrawStroke(roomCode: string, stroke: DrawStroke): Promise<number> {
+    return redisStore.rPush(
+      `${DRAW_STROKES_PREFIX}${roomCode.toUpperCase()}`,
+      JSON.stringify(stroke),
+      MAX_DRAW_STROKES,
+      ROOM_TTL
+    );
+  }
+
+  async popDrawStroke(roomCode: string): Promise<DrawStroke | null> {
+    const raw = await redisStore.lPopRight(`${DRAW_STROKES_PREFIX}${roomCode.toUpperCase()}`);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as DrawStroke;
+    } catch {
+      return null;
+    }
+  }
+
+  async clearDrawStrokes(roomCode: string): Promise<void> {
+    await redisStore.del(`${DRAW_STROKES_PREFIX}${roomCode.toUpperCase()}`);
+  }
+
+  async getDrawStrokes(roomCode: string): Promise<DrawStroke[]> {
+    const rawList = await redisStore.lRange(`${DRAW_STROKES_PREFIX}${roomCode.toUpperCase()}`, 0, -1);
+    const out: DrawStroke[] = [];
+    for (const raw of rawList) {
+      try {
+        out.push(JSON.parse(raw) as DrawStroke);
+      } catch {
+        // skip corrupted entry
+      }
+    }
+    return out;
   }
 
   async createRoom(params: {
@@ -159,7 +267,7 @@ class RoomManager {
       score: 0,
       connected: true,
       isHost: true,
-      isSpectator: !params.hostIsPlayer, // TV/Host mode doesn't occupy a player slot
+      isSpectator: !params.hostIsPlayer,
       joinedAt: now,
       lastSeenAt: now,
       streak: 0,
@@ -179,7 +287,13 @@ class RoomManager {
         triviaCategory: 'any',
         triviaDifficulty: 'any',
         triviaRounds: 6,
+        triviaSeconds: 15,
+        imposterDiscussSeconds: 90,
+        imposterCount: 1,
         drawRoundsPerPlayer: 1,
+        drawSeconds: 60,
+        likelyRounds: 5,
+        customWords: [],
       },
       players: [hostPlayer],
       gamesPlayed: 0,
@@ -214,7 +328,6 @@ class RoomManager {
       room.phase !== 'lobby' ||
       activePlayers.length >= room.settings.maxPlayers;
 
-    // Deduplicate identical names subtly
     let finalName = params.playerName;
     const existingNames = new Set(room.players.map((p) => p.name.toLowerCase()));
     if (existingNames.has(finalName.toLowerCase())) {
@@ -289,6 +402,23 @@ class RoomManager {
     return { room, player };
   }
 
+  async migrateHostIfDisconnected(roomCode: string, expectedHostId: string): Promise<Room | null> {
+    const room = await this.getRoom(roomCode);
+    if (!room || room.hostPlayerId !== expectedHostId) return null;
+    const currentHost = room.players.find((p) => p.id === expectedHostId);
+    if (!currentHost || currentHost.connected) return null;
+
+    const nextHost = room.players.find((p) => p.connected && p.id !== expectedHostId);
+    if (!nextHost) return null;
+
+    currentHost.isHost = false;
+    nextHost.isHost = true;
+    room.hostPlayerId = nextHost.id;
+    await this.saveRoom(room);
+    logger.info({ roomCode: room.code, oldHostId: expectedHostId, newHostId: nextHost.id }, 'Host migrated after disconnect grace period');
+    return room;
+  }
+
   async removePlayer(
     roomCode: string,
     playerId: string,
@@ -310,7 +440,6 @@ class RoomManager {
       return { room: null, deleted: true };
     }
 
-    // Migrate host cleanly if host left
     if (room.hostPlayerId === playerId) {
       const nextHost = room.players.find((p) => p.connected) ?? room.players[0];
       nextHost.isHost = true;
@@ -354,7 +483,13 @@ class RoomManager {
       triviaCategory: TriviaCategory;
       triviaDifficulty: TriviaDifficulty;
       triviaRounds: number;
+      triviaSeconds: number;
+      imposterDiscussSeconds: number;
+      imposterCount: 1 | 2;
       drawRoundsPerPlayer: number;
+      drawSeconds: number;
+      likelyRounds: number;
+      customWords: string[];
     }>
   ): Promise<Room | null> {
     const room = await this.getRoom(roomCode);
@@ -366,18 +501,31 @@ class RoomManager {
     if (updates.triviaCategory) room.settings.triviaCategory = updates.triviaCategory;
     if (updates.triviaDifficulty) room.settings.triviaDifficulty = updates.triviaDifficulty;
     if (updates.triviaRounds) room.settings.triviaRounds = updates.triviaRounds;
+    if (updates.triviaSeconds) room.settings.triviaSeconds = updates.triviaSeconds;
+    if (updates.imposterDiscussSeconds) room.settings.imposterDiscussSeconds = updates.imposterDiscussSeconds;
+    if (updates.imposterCount) room.settings.imposterCount = updates.imposterCount;
     if (updates.drawRoundsPerPlayer) room.settings.drawRoundsPerPlayer = updates.drawRoundsPerPlayer;
+    if (updates.drawSeconds) room.settings.drawSeconds = updates.drawSeconds;
+    if (updates.likelyRounds) room.settings.likelyRounds = updates.likelyRounds;
+    if (Array.isArray(updates.customWords)) room.settings.customWords = updates.customWords.slice(0, 60);
 
     await this.saveRoom(room);
     return room;
   }
 
   /** Build a sanitized per-recipient view so secret info is never leaked. */
-  toPublicRoomState(room: Room, viewerPlayerId: string): PublicRoomState {
+  toPublicRoomState(room: Room, viewerPlayerId: string, drawStrokesOverride?: DrawStroke[]): PublicRoomState {
     const isHostViewer = room.hostPlayerId === viewerPlayerId;
     const hostTvMode = isHostViewer && !room.settings.hostIsPlayer;
 
-    let publicGame: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | PublicDuelState | null = null;
+    let publicGame:
+      | PublicTriviaState
+      | PublicImposterState
+      | PublicDrawState
+      | PublicLikelyState
+      | PublicDuelState
+      | PublicC4State
+      | null = null;
 
     if (room.gameState) {
       if (room.gameState.type === 'trivia') {
@@ -400,13 +548,17 @@ class RoomManager {
           currentQuestion: gs.currentQuestion,
           correctIndex: gs.stage === 'question' ? null : gs.correctIndex,
           answeredPlayerIds: Object.keys(gs.answers),
-          myAnswer: myAns ? { optionIndex: myAns.optionIndex, points: gs.stage === 'question' ? 0 : myAns.points } : null,
+          myAnswer: myAns
+            ? { optionIndex: myAns.optionIndex, points: gs.stage === 'question' ? 0 : myAns.points }
+            : null,
           roundPoints,
           roundEndsAt: gs.roundEndsAt,
+          roundDurationMs: gs.roundDurationMs ?? 15_000,
         };
       } else if (room.gameState.type === 'imposter') {
         const gs = room.gameState;
-        const isImposter = gs.imposterId === viewerPlayerId;
+        const imposterIds = gs.imposterIds?.length ? gs.imposterIds : [gs.imposterId];
+        const isImposter = imposterIds.includes(viewerPlayerId);
         const showResults = gs.stage === 'results';
         const voteCounts: Record<string, number> = {};
         if (showResults) {
@@ -420,9 +572,10 @@ class RoomManager {
           round: gs.round,
           category: gs.category,
           isImposter: hostTvMode ? false : isImposter,
-          // Never expose the secret word to the imposter or to TV host screen before results
           secretWord: showResults ? gs.secretWord : hostTvMode || isImposter ? null : gs.secretWord,
           imposterId: showResults ? gs.imposterId : null,
+          imposterIds: showResults ? imposterIds : [],
+          firstSpeakerId: gs.firstSpeakerId ?? null,
           votedPlayerIds: Object.keys(gs.votes),
           voteCounts,
           readyToVote: gs.readyToVote,
@@ -444,10 +597,11 @@ class RoomManager {
           secretWord: showWord ? gs.secretWord : null,
           hint: gs.hint,
           category: gs.category,
-          strokes: gs.strokes,
+          strokes: drawStrokesOverride ?? gs.strokes ?? [],
           guesses: gs.guesses.slice(-40),
           correctGuessers: gs.correctGuessers,
           endsAt: gs.endsAt,
+          roundDurationMs: gs.roundDurationMs ?? 60_000,
         };
       } else if (room.gameState.type === 'likely') {
         const gs = room.gameState;
@@ -476,8 +630,23 @@ class RoomManager {
           stage: gs.stage,
           round: gs.round,
           totalRounds: gs.totalRounds,
+          endsAt: gs.endsAt ?? 0,
+          roundDurationMs: gs.roundDurationMs ?? 4000,
           roundWinnerId: gs.roundWinnerId,
           results: gs.results,
+        };
+      } else if (room.gameState.type === 'c4') {
+        const gs = room.gameState;
+        publicGame = {
+          type: 'c4',
+          stage: gs.stage,
+          board: gs.board,
+          player1Id: gs.player1Id,
+          player2Id: gs.player2Id,
+          turnPlayerId: gs.turnPlayerId,
+          winnerId: gs.winnerId,
+          winLine: gs.winLine,
+          isDraw: gs.isDraw,
         };
       }
     }

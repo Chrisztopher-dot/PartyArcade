@@ -1,5 +1,5 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4';
 export type ArcadeGameType = '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'snake' | 'mines';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
@@ -38,6 +38,14 @@ export interface DrawStroke {
   points: Array<{ x: number; y: number }>;
   color: string;
   size: number;
+  tool: 'pen' | 'eraser' | 'fill';
+}
+
+export interface DrawPreviewSegment {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  color: string;
+  size: number;
   tool: 'pen' | 'eraser';
 }
 
@@ -71,6 +79,7 @@ export interface PublicTriviaState {
   myAnswer: { optionIndex: number; points: number } | null;
   roundPoints: Record<string, number>;
   roundEndsAt: number;
+  roundDurationMs: number;
 }
 
 export interface PublicImposterState {
@@ -81,6 +90,8 @@ export interface PublicImposterState {
   isImposter: boolean;
   secretWord: string | null;
   imposterId: string | null;
+  imposterIds: string[];
+  firstSpeakerId: string | null;
   votedPlayerIds: string[];
   voteCounts: Record<string, number>;
   readyToVote: string[];
@@ -103,6 +114,7 @@ export interface PublicDrawState {
   guesses: GuessMessage[];
   correctGuessers: string[];
   endsAt: number;
+  roundDurationMs: number;
 }
 
 export interface PublicLikelyState {
@@ -122,8 +134,24 @@ export interface PublicDuelState {
   stage: 'wait' | 'go' | 'reveal' | 'podium';
   round: number;
   totalRounds: number;
+  endsAt: number;
+  roundDurationMs: number;
   roundWinnerId: string | null;
   results: Record<string, { falseStart: boolean; ms?: number; points: number }>;
+}
+
+export type C4Cell = 0 | 1 | 2;
+
+export interface PublicC4State {
+  type: 'c4';
+  stage: 'playing' | 'podium';
+  board: C4Cell[][];
+  player1Id: string;
+  player2Id: string;
+  turnPlayerId: string;
+  winnerId: string | null;
+  winLine: Array<[number, number]>;
+  isDraw: boolean;
 }
 
 export interface RoomSettings {
@@ -134,7 +162,13 @@ export interface RoomSettings {
   triviaCategory: TriviaCategory;
   triviaDifficulty: TriviaDifficulty;
   triviaRounds: number;
+  triviaSeconds: number;
+  imposterDiscussSeconds: number;
+  imposterCount: 1 | 2;
   drawRoundsPerPlayer: number;
+  drawSeconds: number;
+  likelyRounds: number;
+  customWords: string[];
 }
 
 export interface PublicRoomState {
@@ -145,7 +179,14 @@ export interface PublicRoomState {
   settings: RoomSettings;
   players: Player[];
   gamesPlayed: number;
-  gameState: PublicTriviaState | PublicImposterState | PublicDrawState | PublicLikelyState | PublicDuelState | null;
+  gameState:
+    | PublicTriviaState
+    | PublicImposterState
+    | PublicDrawState
+    | PublicLikelyState
+    | PublicDuelState
+    | PublicC4State
+    | null;
   serverTime: number;
 }
 

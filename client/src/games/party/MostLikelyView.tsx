@@ -10,9 +10,12 @@ interface MostLikelyViewProps {
   game: PublicLikelyState;
   playerId: string;
   isTvHost: boolean;
+  serverTimeOffsetMs: number;
   onVote: (targetId: string) => void;
   onSkipRound: () => void;
   onReturnToLobby: () => void;
+  onRematch: () => void;
+  onRandomNext: () => void;
 }
 
 export function MostLikelyView({
@@ -20,12 +23,15 @@ export function MostLikelyView({
   game,
   playerId,
   isTvHost,
+  serverTimeOffsetMs,
   onVote,
   onSkipRound,
   onReturnToLobby,
+  onRematch,
+  onRandomNext,
 }: MostLikelyViewProps) {
   const { t } = useI18n();
-  const timeLeft = useCountdown(game.endsAt);
+  const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
   const isHost = room.hostPlayerId === playerId;
   const me = room.players.find((p) => p.id === playerId);
   const isSpectator = Boolean(me?.isSpectator);
@@ -35,14 +41,14 @@ export function MostLikelyView({
   if (game.stage === 'podium') {
     return (
       <div className="mx-auto max-w-2xl space-y-5">
-        <Leaderboard players={room.players} isPodium />
-        {isHost && (
-          <div className="flex justify-center">
-            <button onClick={onReturnToLobby} className="btn-primary px-8 py-3">
-              {t.app.returnToLobby}
-            </button>
-          </div>
-        )}
+        <Leaderboard
+          players={room.players}
+          isPodium
+          isHost={isHost}
+          onRematch={onRematch}
+          onRandomNext={onRandomNext}
+          onReturnToLobby={onReturnToLobby}
+        />
       </div>
     );
   }
@@ -66,7 +72,7 @@ export function MostLikelyView({
         </span>
       </div>
 
-      <div className="glass-panel p-6 sm:p-8 text-center border-arcade-purple/40">
+      <div className="glass-panel p-6 sm:p-8 text-center border-arcade-purple/40" aria-live="polite">
         <Sparkles className="mx-auto mb-2 h-7 w-7 text-arcade-gold" />
         <h2
           className={`font-display font-bold leading-snug text-white ${
@@ -105,11 +111,10 @@ export function MostLikelyView({
           ))}
         </div>
       ) : (
-        <div className="glass-panel p-5 space-y-4 animate-popIn">
+        <div className="glass-panel p-5 space-y-4 animate-popIn" aria-live="polite">
           {winners.length > 0 && (
             <p className="text-center font-display text-xl font-bold text-arcade-neon">
-              {t.party.likely.winnerBanner}{' '}
-              {winners.map((w) => `${w.avatar} ${w.name}`).join(', ')}
+              {t.party.likely.winnerBanner} {winners.map((w) => `${w.avatar} ${w.name}`).join(', ')}
             </p>
           )}
           <div className="space-y-2.5">
@@ -145,9 +150,7 @@ export function MostLikelyView({
       )}
 
       {game.stage === 'vote' && hasVoted && (
-        <p className="text-center text-sm font-semibold text-arcade-blue">
-          {t.party.likely.waitingOthers}
-        </p>
+        <p className="text-center text-sm font-semibold text-arcade-blue">{t.party.likely.waitingOthers}</p>
       )}
 
       {isHost && (

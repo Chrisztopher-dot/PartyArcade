@@ -32,25 +32,28 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 - **Room Language (`SV` / `EN`):** Host controls language for trivia questions, categories, and secret words
 - **Anti-Repetition Rotation:** 7-day Redis-backed seen history prevents repeated trivia questions, Imposter words, and Draw & Guess words per room
 - **Games Included:**
-  1. **Quick Quiz (Trivia):** 15s timer, speed-based scoring, leaderboard & podium. Supports a **rolling Open Trivia DB pool** (up to 150 unique questions cached in Redis) + local curated JSON fallback (36+ questions per language) + optional `CONTENT_FEED_URL` remote packs
-  2. **Imposter:** Social deduction where one player doesn't know the secret word — role reveal, discussion timer, and voting
-  3. **Draw & Guess:** Real-time normalized HTML5 Canvas stroke sync with colors, brush size, eraser, clear, and spoiler-free guess feed
-  4. **Most Likely To ("Vem i rummet?"):** Simultaneous secret voting on funny prompts with animated vote breakdown bars and consensus bonus points
-  5. **Reaction Duel:** Random CSPRNG delay (`2–5s`), neon-green flash, millisecond scoring, and false-start traps across 5 fast rounds
-- **Tournament Mode & Host Tools:** Toggle cumulative scoring across games, **Kick player** (`room:kick`), and **Next / Reveal** (`room:skipRound`)
+  1. **Quick Quiz (Trivia):** Configurable timer (`10/15/20/30s`), speed-based scoring, leaderboard & podium. Supports a **rolling Open Trivia DB pool** (up to 150 unique questions cached in Redis) + local curated JSON fallback (36+ questions per language) + optional `CONTENT_FEED_URL` remote packs + optional AI-generated themed packs (`LLM_API_KEY`)
+  2. **Imposter:** Social deduction where 1 or 2 players (5+ players) don't know the secret word — role reveal, configurable discussion timer, first-speaker prompt, and voting
+  3. **Draw & Guess:** Real-time normalized HTML5 Canvas with **live stroke preview**, colors, touch brush presets (`S/M/L/XL`), **paint-bucket flood fill**, eraser, **O(1) Undo**, clear, progressive letter hints (at 50% & 75% elapsed time), custom words, and spoiler-free guess feed
+  4. **Most Likely To ("Vem i rummet?"):** Simultaneous secret voting on funny prompts (`5/8/10` rounds) with animated vote breakdown bars and consensus bonus points
+  5. **Reaction Duel:** Random CSPRNG delay (`2–5s`), neon-green flash, **latency-adjusted millisecond scoring**, round countdown, live leaderboard, and false-start traps across 5 fast rounds
+  6. **Connect Four 1v1:** Server-authoritative head-to-head online Connect Four with live win-line highlight, colorblind-safe markers, and spectator mode
+- **Tournament Mode & Host Tools:** Toggle cumulative scoring across games, **Podium Rematch / Random Next Game**, **Tournament MVP Awards** (Fastest Brain, Master Detective, Top Artist, Sharpshooter), **Kick player** (`room:kick` with automatic round advancement), **Next / Reveal** (`room:skipRound` across all timed games), **grace-period host migration** (45s), **clock-skew-safe timers** (`serverTime` offset), and optional **custom word / AI Theme Packs** (`POST /api/packs/generate`)
 
 ### Pocket Arcade (Singleplayer, Offline PWA)
 1. **2048:** Arrow keys, WASD, swipe & accessible buttons, 1-step Undo (`Ctrl+Z`), highscores, emoji result share, and **Daily Challenge** seeded board
 2. **Reflex Rush:** 30-second accelerating target game with combo multiplier & accuracy stats
 3. **Word Puzzle (Wordle-style):** 6 tries on 5-letter words with separate **Swedish (`Å`/`Ä`/`Ö`)** and **English** dictionaries, custom keyboards, anti-repetition Free Play, emoji share grid (`🟩🟨⬛🟩🟩`), stats, and Daily Challenge streaks
 4. **Memory Match:** 16-card neon pair game with move counter, timer, best moves, emoji share, and **Daily Challenge** seeded deck
-5. **Connect Four (`Rust + WASM AI`):** Zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning AI (Easy 2 / Medium 4 / Hard 6 plies deep) with live node & `ms` telemetry, local 2-player mode, and offline PWA precaching
+5. **Connect Four (`Rust + WASM AI`):** Zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning AI (Easy 2 / Medium 4 / Hard 6 plies deep) running off the main thread in a **Web Worker**, with stale-move cancellation, live node & `ms` telemetry, local 2-player mode, **Play Online 1v1** launcher, and offline PWA precaching
 6. **Neon Snake:** Accelerating classic arcade snake with wrap/walls toggle, swipe, WASD, arrows, and mobile D-pad
 7. **Minesweeper:** First-click-safe flood-fill logic puzzle, `8×8` & `10×10` boards, mobile flag mode, and desktop right-click
 
 ### Platform & Security Highlights
 - **Full i18n (`SV` / `EN`)** with persistent header switcher and localized trivia categories
-- **Achievements / Badges** persisted in `localStorage` with non-blocking unlock toasts
+- **Achievements, Profile & Backup:** Persisted in `localStorage` with non-blocking unlock toasts (timer-safe), remembered Host/Join nickname & avatar, and **JSON backup export/import** with prototype-pollution protection
+- **Routing, Resilience & Accessibility:** URL deep-link routing (`?game=<id>`) with History API Back navigation, React `ErrorBoundary`, `Escape`-dismissible modals, `aria-live` game announcements, and colorblind-safe shape markers (`▲/◆/●/■`, `●/◆`)
+- **Scaling Hardening:** Atomic Redis lists (`draw:strokes:<CODE>`) eliminating stroke read-modify-write races, non-blocking Redis `SCAN` (replacing `KEYS`), and distributed-ready Redis `INCR`/`PEXPIRE` rate limiting (`allowAsync`)
 - **Web Audio API `soundManager`** (zero external audio assets, global Mute toggle)
 - **Defense in Depth:** `helmet`, strict `CORS_ORIGIN`, `express-rate-limit`, Socket.io throttling (`100 KB` payload cap), **Zod** env & payload validation, SSRF guards, `Cache-Control: no-store`, global error handler (no stack trace leaks), and `pino` log redaction
 - **Supply Chain & Secret Protection:** `.gitignore`, `.dockerignore`, `.gitleaks.toml`, custom `npm run security:check`, Dependabot grouping, and **0 vulnerabilities** (`npm audit`)
@@ -120,7 +123,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
 npm run lint            # ESLint (client, server, e2e)
 npm run typecheck       # TypeScript strict typecheck
-npm test                # Vitest 5 unit tests (38 tests)
+npm test                # Vitest 5 unit tests (49 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml  # Rust AI tests (3 tests)
 npm run build           # Production build (server + client PWA + code-split chunks)
 npm run test:e2e        # Playwright E2E (dual-context sync + all games on mobile/tablet/desktop)
@@ -157,6 +160,7 @@ terraform validate
 - **v1.4 — Major Stack Upgrades & Production TLS:** Upgraded to **React 19.3**, **Express 5.3**, **Tailwind CSS 4.3**, **Framer Motion 15**, **Lucide React 1**, **Vite PWA 2.0**, **Vitest 5.1**, **Zod 4.6**, `node:22-alpine`, and Terraform `1.15.8`. Achieved **0 npm audit vulnerabilities** across all 628 packages. Added Caddy TLS overlay (`docker-compose.prod.yml`), AWS ALB TLS 1.3 (`infra/alb_tls.tf`), AWS SSM Parameter Store (`infra/secrets.tf`), and `REQUIRE_REDIS_TLS` enforcement.
 - **v1.5 — New Games, Tournament Mode, Code-Splitting & Verified Docker Stack:** Added **Most Likely To ("Vem i rummet?")** party game, **Memory Match** offline arcade game (with Daily Challenge), **Tournament Mode** (cumulative scores across games), emoji **Share Result** buttons (`Word Puzzle`, `2048`, `Memory`, `Podium`), Vite **code-splitting** (`552 kB → 258 kB` initial chunk, zero warnings), starter remote feed (`docs/content-feed.json`), keyless **AWS OIDC CD workflow** (`.github/workflows/cd.yml`), `render.yaml` Blueprint, and real screenshots. Verified **`docker compose up --build`** end-to-end with Redis 7 adapter (`redis: { connected: true }`), fixing `client/tsconfig.json` test exclusion and Docker Redis URL override. Synced `infra/secrets.tf` with `content_feed_url` & `require_redis_tls`.
 - **v1.6 — Rust/WASM Engine & Advanced Games:** Added a zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning Connect Four AI engine ([wasm-engine/](wasm-engine/)), compiled into `client/public/wasm/party_engine.wasm` with offline PWA precaching and TypeScript fallback. Added **Connect Four** (vs. Rust AI depths 2/4/6 or local 2P), **Neon Snake** (wrap/walls toggle + swipe/D-pad), **Minesweeper** (first-click-safe flood fill + mobile flag mode), and PartyBox **Reaction Duel** (millisecond multiplayer showdown with false-start traps). Added `rust-wasm` CI job and unit tests across Rust & TypeScript.
+- **v1.7 — Polish, Online 1v1, Live Canvas & Scaling Hardening:** Fixed Connect Four stale AI moves and moved Rust/WASM search into a **Web Worker**, added **clock-skew-safe countdowns** (`serverTime` offset), full `skipRound` across all timed games, smart `kick`/leave round advancement, **45s grace-period host migration**, toast timeout cleanup, React `ErrorBoundary`, and `?game=<id>` URL/Back routing. Added **Connect Four 1v1** online PartyBox mode, per-game lobby settings (**Trivia timer**, **Imposter 2-imposter mode + discuss timer + first speaker**, **Draw & Guess rounds/timer/custom words/progressive letter hints**, **Most Likely rounds**), **live `draw:preview` streaming**, **paint-bucket flood fill**, **O(1) `draw:undo`** backed by atomic Redis lists, **Reaction Duel latency-adjusted scoring + countdown + live leaderboard**, **Podium Rematch / Random Next Game / MVP Awards**, optional **AI Theme Pack generator** (`POST /api/packs/generate` via `LLM_API_KEY`), remembered player profile & **JSON progress backup export/import**, non-blocking Redis `SCAN`, distributed-ready `allowAsync` rate limiting, and accessibility improvements (`Escape` modals, `aria-live`, colorblind-safe markers). Expanded suite to **49 unit tests** and dual-context **Connect Four 1v1** + routing E2E checks.
 
 ---
 
@@ -169,20 +173,21 @@ terraform validate
 ├── client/                 # React 19, TypeScript, Vite, Tailwind 4, PWA, Nginx Dockerfile
 │   ├── public/wasm/        # Compiled offline-cached party_engine.wasm
 │   └── src/
-│       ├── components/     # Header, modals, reactions, achievements, ShareButton
+│       ├── components/     # Header, ErrorBoundary, modals, reactions, achievements, ShareButton
 │       ├── data/           # SV & EN Wordle dictionaries
 │       ├── games/arcade/   # 2048, Reflex, Word Puzzle, Memory, Connect Four, Snake, Minesweeper
-│       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Most Likely To, Reaction Duel
-│       ├── hooks/          # usePartySocket, useCountdown
+│       ├── games/party/    # Lobby, Trivia, Imposter, Draw & Guess, Most Likely To, Reaction Duel, Connect Four 1v1
+│       ├── hooks/          # usePartySocket, useCountdown (server-time synced)
 │       ├── i18n/           # Type-safe SV / EN translations + LanguageContext
 │       ├── types/
+│       ├── workers/        # c4Worker.ts (off-main-thread Rust/WASM AI)
 │       └── utils/          # arcadeLogic, advancedGames, wasmEngine, dailySeed, shareText, storage
 ├── server/                 # Node.js 22, Express 5, Socket.io, Redis adapter, pino, Zod 4
 │   └── src/
 │       ├── config.ts       # Fail-fast Zod env & secret validation
 │       ├── data/           # SV & EN trivia banks (36+ each), word lists & prompts
-│       ├── services/       # triviaService, contentRotation, contentPackService
-│       └── socketHandlers/ # Real-time game engine & per-socket rate limiter
+│       ├── services/       # triviaService, contentRotation, contentPackService, customPackService
+│       └── socketHandlers/ # Real-time game engine & distributed-ready rate limiter
 ├── infra/                  # Terraform AWS VPC, SGs, EC2, ALB TLS, SSM Secrets, CloudWatch, Caddyfile
 ├── scripts/                # security-check.mjs (pre-push & CI secret/key scanner)
 ├── docs/                   # architecture.md, api.md, content-updates.md, content-feed.json & screenshots/

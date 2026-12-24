@@ -1,4 +1,4 @@
-import { Clock, EyeOff, ShieldAlert, Vote } from 'lucide-react';
+import { Clock, EyeOff, FastForward, Mic, RefreshCw, ShieldAlert, Shuffle, Vote } from 'lucide-react';
 import { useEffect } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -11,9 +11,13 @@ interface ImposterViewProps {
   game: PublicImposterState;
   playerId: string;
   isTvHost: boolean;
+  serverTimeOffsetMs: number;
   onReadyToVote: () => void;
   onVote: (targetId: string) => void;
+  onSkipRound: () => void;
   onReturnToLobby: () => void;
+  onRematch: () => void;
+  onRandomNext: () => void;
 }
 
 export function ImposterView({
@@ -21,12 +25,16 @@ export function ImposterView({
   game,
   playerId,
   isTvHost,
+  serverTimeOffsetMs,
   onReadyToVote,
   onVote,
+  onSkipRound,
   onReturnToLobby,
+  onRematch,
+  onRandomNext,
 }: ImposterViewProps) {
   const { t } = useI18n();
-  const timeLeft = useCountdown(game.endsAt);
+  const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
   const isHost = room.hostPlayerId === playerId;
   const me = room.players.find((p) => p.id === playerId);
   const isSpectator = Boolean(me?.isSpectator);
@@ -35,18 +43,19 @@ export function ImposterView({
 
   useEffect(() => {
     if (game.stage === 'results' && !isSpectator && !isTvHost) {
-      const won =
-        (game.imposterId === playerId && game.imposterWon) ||
-        (game.imposterId !== playerId && !game.imposterWon);
+      const iAmImposter = game.imposterIds?.includes(playerId) || game.imposterId === playerId;
+      const won = (iAmImposter && game.imposterWon) || (!iAmImposter && !game.imposterWon);
       if (won) {
         unlockAchievement('master_detective');
         soundManager.fanfare();
       }
     }
-  }, [game.imposterId, game.imposterWon, game.stage, isSpectator, isTvHost, playerId]);
+  }, [game.imposterId, game.imposterIds, game.imposterWon, game.stage, isSpectator, isTvHost, playerId]);
 
-  const imposterPlayer = game.imposterId ? room.players.find((p) => p.id === game.imposterId) : null;
+  const revealedImposterIds = game.imposterIds?.length ? game.imposterIds : game.imposterId ? [game.imposterId] : [];
+  const imposterPlayers = contestants.filter((p) => revealedImposterIds.includes(p.id));
   const eliminatedPlayer = game.eliminatedId ? room.players.find((p) => p.id === game.eliminatedId) : null;
+  const firstSpeaker = game.firstSpeakerId ? room.players.find((p) => p.id === game.firstSpeakerId) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
@@ -69,6 +78,7 @@ export function ImposterView({
           className={`glass-panel p-6 text-center ${
             !isTvHost && game.isImposter ? 'border-arcade-coral/70 shadow-glowCoral' : 'border-arcade-blue/50'
           }`}
+          aria-live="polite"
         >
           {isTvHost || isSpectator ? (
             <div className="flex flex-col items-center gap-2">
@@ -99,6 +109,12 @@ export function ImposterView({
         <div className="glass-panel p-6 text-center space-y-4">
           <h3 className="font-display text-2xl font-bold text-white">{t.party.imposter.discussTitle}</h3>
           <p className="text-sm text-slate-300">{t.party.imposter.discussSub}</p>
+          {firstSpeaker && (
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-arcade-gold/40 bg-arcade-gold/10 px-3.5 py-1 text-xs font-bold text-arcade-gold">
+              <Mic className="h-3.5 w-3.5" />
+              {t.party.firstSpeaker} {firstSpeaker.avatar} {firstSpeaker.name}
+            </p>
+          )}
           <div className="flex flex-wrap justify-center gap-2">
             {contestants.map((p) => (
               <div
@@ -166,7 +182,7 @@ export function ImposterView({
               </button>
             ))}
           </div>
-          <p className="text-center text-xs text-slate-400">
+          <p className="text-center text-xs text-slate-400" aria-live="polite">
             {game.votedPlayerIds.length} / {contestants.length} {t.party.imposter.voted}
           </p>
         </div>
@@ -174,7 +190,7 @@ export function ImposterView({
 
       {/* Stage: Results */}
       {game.stage === 'results' && (
-        <div className="glass-panel p-6 text-center space-y-4 animate-popIn">
+        <div className="glass-panel p-6 text-center space-y-4 animate-popIn" aria-live="polite">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
             {t.party.imposter.resultsTitle}
           </p>
@@ -185,14 +201,12 @@ export function ImposterView({
           >
             {game.imposterWon ? t.party.imposter.imposterWins : t.party.imposter.crewWins}
           </h2>
-          {!eliminatedPlayer && (
-            <p className="text-sm text-arcade-gold">{t.party.imposter.tieNoElim}</p>
-          )}
+          {!eliminatedPlayer && <p className="text-sm text-arcade-gold">{t.party.imposter.tieNoElim}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 p-4">
               <p className="text-xs text-slate-300">{t.party.imposter.imposterWas}</p>
               <p className="mt-1 font-display text-xl font-bold text-white">
-                {imposterPlayer?.avatar} {imposterPlayer?.name}
+                {imposterPlayers.map((ip) => `${ip.avatar} ${ip.name}`).join(', ')}
               </p>
             </div>
             <div className="rounded-xl border border-arcade-neon/40 bg-arcade-neon/10 p-4">
@@ -218,10 +232,29 @@ export function ImposterView({
           </div>
 
           {isHost && (
-            <button onClick={onReturnToLobby} className="btn-primary mt-2 px-8 py-3">
-              {t.app.returnToLobby}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button onClick={onRematch} className="btn-lime px-5 py-2.5 text-sm">
+                <RefreshCw className="h-4 w-4" />
+                {t.party.rematchBtn}
+              </button>
+              <button onClick={onRandomNext} className="btn-coral px-5 py-2.5 text-sm">
+                <Shuffle className="h-4 w-4" />
+                {t.party.randomNextBtn}
+              </button>
+              <button onClick={onReturnToLobby} className="btn-primary px-6 py-2.5 text-sm">
+                {t.app.returnToLobby}
+              </button>
+            </div>
           )}
+        </div>
+      )}
+
+      {isHost && game.stage !== 'results' && (
+        <div className="flex justify-center pt-1">
+          <button onClick={onSkipRound} className="btn-ghost text-xs">
+            <FastForward className="h-3.5 w-3.5 text-arcade-coral" />
+            {t.party.skipRound}
+          </button>
         </div>
       )}
     </div>

@@ -7,7 +7,7 @@ export function sanitizeText(input: string, maxLength: number): string {
 }
 
 export const LanguageSchema = z.enum(['sv', 'en']);
-export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely', 'duel']);
+export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4']);
 export const TriviaDifficultySchema = z.enum(['easy', 'medium', 'hard', 'any']);
 export const TriviaCategorySchema = z.enum([
   'any',
@@ -54,6 +54,15 @@ export const ReconnectRoomSchema = z.object({
   sessionToken: z.string().min(20).max(128),
 });
 
+export const CustomWordsSchema = z
+  .array(
+    z
+      .string()
+      .transform((s) => sanitizeText(s, 32))
+      .refine((s) => s.length >= 2, 'Word too short')
+  )
+  .max(60);
+
 export const UpdateSettingsSchema = z.object({
   roomCode: RoomCodeSchema,
   language: LanguageSchema.optional(),
@@ -62,7 +71,13 @@ export const UpdateSettingsSchema = z.object({
   triviaCategory: TriviaCategorySchema.optional(),
   triviaDifficulty: TriviaDifficultySchema.optional(),
   triviaRounds: z.number().int().min(3).max(15).optional(),
+  triviaSeconds: z.number().int().min(10).max(30).optional(),
+  imposterDiscussSeconds: z.number().int().min(30).max(180).optional(),
+  imposterCount: z.union([z.literal(1), z.literal(2)]).optional(),
   drawRoundsPerPlayer: z.number().int().min(1).max(3).optional(),
+  drawSeconds: z.number().int().min(30).max(120).optional(),
+  likelyRounds: z.number().int().min(3).max(12).optional(),
+  customWords: CustomWordsSchema.optional(),
 });
 
 export const StartGameSchema = z.object({
@@ -78,6 +93,16 @@ export const TriviaAnswerSchema = z.object({
 export const ImposterVoteSchema = z.object({
   roomCode: RoomCodeSchema,
   targetPlayerId: z.string().uuid(),
+});
+
+export const DuelTapSchema = z.object({
+  roomCode: RoomCodeSchema,
+  clientElapsedMs: z.number().min(0).max(10_000).optional(),
+});
+
+export const C4MoveSchema = z.object({
+  roomCode: RoomCodeSchema,
+  col: z.number().int().min(0).max(6),
 });
 
 export const RoomActionSchema = z.object({
@@ -101,8 +126,17 @@ export const DrawStrokeSchema = z.object({
     points: z.array(DrawPointSchema).min(1).max(200),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     size: z.number().min(1).max(40),
-    tool: z.enum(['pen', 'eraser']),
+    tool: z.enum(['pen', 'eraser', 'fill']),
   }),
+});
+
+export const DrawPreviewSchema = z.object({
+  roomCode: RoomCodeSchema,
+  from: DrawPointSchema,
+  to: DrawPointSchema,
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  size: z.number().min(1).max(40),
+  tool: z.enum(['pen', 'eraser']),
 });
 
 export const DrawGuessSchema = z.object({
@@ -125,6 +159,17 @@ export const TriviaQuerySchema = z.object({
   amount: z.coerce.number().int().min(1).max(20).default(8),
   category: TriviaCategorySchema.default('any'),
   difficulty: TriviaDifficultySchema.default('any'),
+});
+
+export const GeneratePackSchema = z.object({
+  topic: z
+    .string()
+    .transform((s) => sanitizeText(s, 80))
+    .refine((s) => s.length >= 2, 'Topic must be at least 2 characters'),
+  language: LanguageSchema.default('sv'),
+  kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
+  amount: z.coerce.number().int().min(3).max(20).default(10),
+  roomCode: RoomCodeSchema.optional(),
 });
 
 /** Open Trivia DB API validation schema */

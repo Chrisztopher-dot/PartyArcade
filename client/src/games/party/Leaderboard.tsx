@@ -1,4 +1,4 @@
-import { Crown, Trophy } from 'lucide-react';
+import { Award, Crown, RefreshCw, Shuffle, Trophy } from 'lucide-react';
 import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { Player } from '../../types';
@@ -8,24 +8,50 @@ interface LeaderboardProps {
   players: Player[];
   roundPoints?: Record<string, number>;
   isPodium?: boolean;
+  isHost?: boolean;
+  onRematch?: () => void;
+  onRandomNext?: () => void;
+  onReturnToLobby?: () => void;
 }
 
-export function Leaderboard({ players, roundPoints, isPodium = false }: LeaderboardProps) {
+export function Leaderboard({
+  players,
+  roundPoints,
+  isPodium = false,
+  isHost = false,
+  onRematch,
+  onRandomNext,
+  onReturnToLobby,
+}: LeaderboardProps) {
   const { t } = useI18n();
-  const sorted = [...players].filter((p) => !p.isSpectator).sort((a, b) => b.score - a.score);
+  const contestants = players.filter((p) => !p.isSpectator);
+  const sorted = [...contestants].sort((a, b) => b.score - a.score);
 
   if (isPodium) {
     const top3 = sorted.slice(0, 3);
     const medals = ['text-arcade-gold', 'text-slate-300', 'text-amber-600'];
     const heights = ['h-28', 'h-20', 'h-16'];
+
+    const awards: Array<{ icon: string; label: string; player: Player; value: number }> = [];
+    const pickTop = (getter: (p: Player) => number, icon: string, label: string) => {
+      const winner = [...contestants].sort((a, b) => getter(b) - getter(a))[0];
+      if (winner && getter(winner) > 0) {
+        awards.push({ icon, label, player: winner, value: getter(winner) });
+      }
+    };
+    pickTop((p) => p.stats.fastAnswers, '⚡', t.party.awardFastest);
+    pickTop((p) => p.stats.imposterWins, '🕵️', t.party.awardDetective);
+    pickTop((p) => p.stats.drawWins, '🎨', t.party.awardArtist);
+    pickTop((p) => p.stats.correctGuesses, '🎯', t.party.awardGuesser);
+
     return (
-      <div className="glass-panel p-6 text-center">
-        <div className="mb-5 flex items-center justify-center gap-2">
+      <div className="glass-panel p-6 text-center space-y-5" aria-live="polite">
+        <div className="flex items-center justify-center gap-2">
           <Trophy className="h-6 w-6 text-arcade-gold" />
           <h2 className="font-display text-2xl font-bold text-white">{t.party.trivia.podiumTitle}</h2>
         </div>
 
-        <div className="mb-6 flex items-end justify-center gap-3 sm:gap-5">
+        <div className="flex items-end justify-center gap-3 sm:gap-5">
           {top3.map((p, idx) => (
             <div key={p.id} className="flex w-24 flex-col items-center sm:w-28">
               {idx === 0 && <Crown className="mb-1 h-6 w-6 text-arcade-gold animate-bounce" />}
@@ -57,8 +83,49 @@ export function Leaderboard({ players, roundPoints, isPodium = false }: Leaderbo
           ))}
         </div>
 
-        <div className="mt-5 flex justify-center">
+        {awards.length > 0 && (
+          <div className="rounded-2xl border border-arcade-gold/30 bg-arcade-gold/5 p-4 text-left">
+            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-arcade-gold">
+              <Award className="h-4 w-4" />
+              {t.party.mvpAwards}
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {awards.map((a) => (
+                <div
+                  key={a.label}
+                  className="flex items-center justify-between rounded-xl bg-arcade-card/80 px-3 py-2 text-xs"
+                >
+                  <span className="text-slate-300">
+                    {a.icon} {a.label}
+                  </span>
+                  <span className="font-bold text-white">
+                    {a.player.avatar} {a.player.name} ({a.value})
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <ShareButton getText={() => buildPodiumShareText(players, t.party.trivia.podiumTitle)} />
+          {isHost && onRematch && (
+            <button type="button" onClick={onRematch} className="btn-lime px-5 py-2.5 text-sm">
+              <RefreshCw className="h-4 w-4" />
+              {t.party.rematchBtn}
+            </button>
+          )}
+          {isHost && onRandomNext && (
+            <button type="button" onClick={onRandomNext} className="btn-coral px-5 py-2.5 text-sm">
+              <Shuffle className="h-4 w-4" />
+              {t.party.randomNextBtn}
+            </button>
+          )}
+          {isHost && onReturnToLobby && (
+            <button type="button" onClick={onReturnToLobby} className="btn-primary px-6 py-2.5 text-sm">
+              {t.app.returnToLobby}
+            </button>
+          )}
         </div>
       </div>
     );

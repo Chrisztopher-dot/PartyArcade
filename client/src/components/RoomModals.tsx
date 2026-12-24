@@ -2,6 +2,7 @@ import { Monitor, Smartphone, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/LanguageContext';
 import type { Language } from '../types';
+import { getSavedProfile, saveProfile } from '../utils/storage';
 
 const AVATARS = ['🎮', '🚀', '👾', '🦊', '🐼', '⚡', '🔥', '🎧', '🌟', '🐱'];
 
@@ -20,8 +21,8 @@ interface HostModalProps {
 
 export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModalProps) {
   const { t, language } = useI18n();
-  const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState(AVATARS[0]);
+  const [name, setName] = useState(() => getSavedProfile().name);
+  const [avatar, setAvatar] = useState(() => getSavedProfile().avatar || AVATARS[0]);
   const [hostIsPlayer, setHostIsPlayer] = useState(true);
   const [roomLang, setRoomLang] = useState<Language>(language);
 
@@ -29,11 +30,21 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
     setRoomLang(language);
   }, [language, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, open]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim() || (hostIsPlayer ? 'Host' : 'TV Screen');
+    saveProfile({ name: name.trim(), avatar });
     await onSubmit({
       playerName: trimmed,
       avatar,
@@ -74,6 +85,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
         <input
           type="text"
           maxLength={18}
+          autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t.home.hostModal.namePlaceholder}
@@ -173,18 +185,28 @@ interface JoinModalProps {
 export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error, busy }: JoinModalProps) {
   const { t } = useI18n();
   const [roomCode, setRoomCode] = useState(initialCode);
-  const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState(AVATARS[2]);
+  const [name, setName] = useState(() => getSavedProfile().name);
+  const [avatar, setAvatar] = useState(() => getSavedProfile().avatar || AVATARS[2]);
 
   useEffect(() => {
     if (initialCode) setRoomCode(initialCode.toUpperCase().slice(0, 4));
   }, [initialCode, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, open]);
 
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (roomCode.trim().length !== 4 || !name.trim()) return;
+    saveProfile({ name: name.trim(), avatar });
     await onSubmit({
       roomCode: roomCode.trim().toUpperCase(),
       playerName: name.trim(),
@@ -226,6 +248,7 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
           type="text"
           maxLength={4}
           required
+          autoFocus={!initialCode}
           value={roomCode}
           onChange={(e) => setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
           placeholder={t.home.joinModal.roomCodePlaceholder}
@@ -240,6 +263,7 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
           type="text"
           maxLength={18}
           required
+          autoFocus={Boolean(initialCode)}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t.home.joinModal.namePlaceholder}

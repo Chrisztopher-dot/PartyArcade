@@ -157,6 +157,7 @@ export async function getContentStatus() {
     remotePackVersion: remote.version,
     remoteUpdatedAt: remote.updatedAt,
     remoteFeedConfigured: Boolean(config.contentFeedUrl),
+    llmConfigured: config.hasLlmKey,
     triviaPool: {
       sv: SWEDISH_TRIVIA_BANK.length + remote.trivia.sv.length,
       en: ENGLISH_TRIVIA_BANK.length + remote.trivia.en.length,

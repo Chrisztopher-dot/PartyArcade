@@ -6,6 +6,7 @@ import { soundManager } from '../../utils/soundManager';
 import { Leaderboard } from './Leaderboard';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+const OPTION_SHAPES = ['▲', '◆', '●', '■']; // Colorblind-safe markers
 const OPTION_COLORS = [
   'border-sky-400/60 hover:bg-sky-500/20',
   'border-rose-400/60 hover:bg-rose-500/20',
@@ -18,9 +19,12 @@ interface TriviaViewProps {
   game: PublicTriviaState;
   playerId: string;
   isTvHost: boolean;
+  serverTimeOffsetMs: number;
   onAnswer: (index: number) => void;
   onSkipRound: () => void;
   onReturnToLobby: () => void;
+  onRematch: () => void;
+  onRandomNext: () => void;
 }
 
 export function TriviaView({
@@ -28,12 +32,16 @@ export function TriviaView({
   game,
   playerId,
   isTvHost,
+  serverTimeOffsetMs,
   onAnswer,
   onSkipRound,
   onReturnToLobby,
+  onRematch,
+  onRandomNext,
 }: TriviaViewProps) {
   const { t } = useI18n();
-  const timeLeft = useCountdown(game.roundEndsAt);
+  const timeLeft = useCountdown(game.roundEndsAt, serverTimeOffsetMs);
+  const totalSeconds = Math.max(1, Math.round((game.roundDurationMs ?? 15_000) / 1000));
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostPlayerId === playerId;
   const isSpectator = Boolean(me?.isSpectator);
@@ -42,14 +50,14 @@ export function TriviaView({
   if (game.stage === 'podium') {
     return (
       <div className="mx-auto max-w-2xl space-y-5">
-        <Leaderboard players={room.players} isPodium />
-        {isHost && (
-          <div className="flex justify-center">
-            <button onClick={onReturnToLobby} className="btn-primary px-8 py-3">
-              {t.app.returnToLobby}
-            </button>
-          </div>
-        )}
+        <Leaderboard
+          players={room.players}
+          isPodium
+          isHost={isHost}
+          onRematch={onRematch}
+          onRandomNext={onRandomNext}
+          onReturnToLobby={onReturnToLobby}
+        />
       </div>
     );
   }
@@ -93,16 +101,22 @@ export function TriviaView({
       <div className="h-2 w-full overflow-hidden rounded-full bg-arcade-card">
         <div
           className={`h-full transition-all duration-300 ${timeLeft <= 5 ? 'bg-arcade-coral' : 'bg-arcade-blue'}`}
-          style={{ width: `${game.stage === 'question' ? Math.min(100, (timeLeft / 15) * 100) : 100}%` }}
+          style={{
+            width: `${game.stage === 'question' ? Math.min(100, (timeLeft / totalSeconds) * 100) : 100}%`,
+          }}
         />
       </div>
 
       {/* Question Card */}
-      <div className="glass-panel p-6 sm:p-8 text-center">
+      <div className="glass-panel p-6 sm:p-8 text-center" aria-live="polite">
         <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-arcade-gold">
           {t.party.categories[q.category as keyof typeof t.party.categories] ?? q.category}
         </p>
-        <h2 className={`font-display font-bold leading-tight text-white ${isTvHost ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl'}`}>
+        <h2
+          className={`font-display font-bold leading-tight text-white ${
+            isTvHost ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl'
+          }`}
+        >
           {q.question}
         </h2>
         <p className="mt-3 text-xs text-slate-400">
@@ -140,8 +154,11 @@ export function TriviaView({
               }}
               className={`flex items-center gap-3 rounded-2xl border-2 bg-arcade-card/90 p-4 text-left transition-all disabled:cursor-default ${stateStyle}`}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-arcade-bg font-display font-bold text-white">
-                {OPTION_LABELS[idx]}
+              <span className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl bg-arcade-bg font-display leading-none text-white">
+                <span className="text-sm font-bold">{OPTION_LABELS[idx]}</span>
+                <span className="text-[8px] text-slate-400" aria-hidden="true">
+                  {OPTION_SHAPES[idx]}
+                </span>
               </span>
               <span className={`font-semibold ${isTvHost ? 'text-lg' : 'text-sm sm:text-base'}`}>{opt}</span>
               {isCorrect && <CheckCircle2 className="ml-auto h-5 w-5 shrink-0 text-arcade-neon" />}
@@ -153,10 +170,12 @@ export function TriviaView({
 
       {/* Feedback banner */}
       {game.stage === 'question' && game.myAnswer && (
-        <p className="text-center text-sm font-semibold text-arcade-blue">{t.party.trivia.waitingOthers}</p>
+        <p className="text-center text-sm font-semibold text-arcade-blue" aria-live="polite">
+          {t.party.trivia.waitingOthers}
+        </p>
       )}
       {game.stage === 'reveal' && !isTvHost && !isSpectator && (
-        <div className="glass-panel p-4 text-center animate-popIn">
+        <div className="glass-panel p-4 text-center animate-popIn" aria-live="polite">
           {game.myAnswer ? (
             game.myAnswer.optionIndex === game.correctIndex ? (
               <p className="font-display text-lg font-bold text-arcade-neon">
@@ -171,9 +190,7 @@ export function TriviaView({
         </div>
       )}
 
-      {game.stage === 'reveal' && (
-        <Leaderboard players={room.players} roundPoints={game.roundPoints} />
-      )}
+      {game.stage === 'reveal' && <Leaderboard players={room.players} roundPoints={game.roundPoints} />}
 
       {isHost && (
         <div className="flex justify-center pt-1">

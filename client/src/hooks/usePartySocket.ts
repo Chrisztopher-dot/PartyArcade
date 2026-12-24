@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
+  DrawPreviewSegment,
   DrawStroke,
   FloatingReaction,
   GameType,
@@ -21,16 +22,44 @@ export interface PartySession {
   playerId: string;
 }
 
+export interface RoomSettingsUpdate {
+  language?: Language;
+  selectedGame?: GameType;
+  tournamentMode?: boolean;
+  triviaCategory?: TriviaCategory;
+  triviaDifficulty?: TriviaDifficulty;
+  triviaRounds?: number;
+  triviaSeconds?: number;
+  imposterDiscussSeconds?: number;
+  imposterCount?: 1 | 2;
+  drawRoundsPerPlayer?: number;
+  drawSeconds?: number;
+  likelyRounds?: number;
+  customWords?: string[];
+}
+
 export function usePartySocket() {
   const socketRef = useRef<Socket | null>(null);
+  const reactionTimersRef = useRef<Set<number>>(new Set());
   const [connected, setConnected] = useState(false);
   const [roomState, setRoomState] = useState<PublicRoomState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const [serverTimeOffsetMs, setServerTimeOffsetMs] = useState(0);
+
   const strokeListenersRef = useRef<Set<(stroke: DrawStroke) => void>>(new Set());
+  const previewListenersRef = useRef<Set<(seg: DrawPreviewSegment) => void>>(new Set());
+  const undoListenersRef = useRef<Set<(strokeId: string) => void>>(new Set());
   const clearListenersRef = useRef<Set<() => void>>(new Set());
+
+  const applyRoomState = useCallback((state: PublicRoomState) => {
+    if (typeof state.serverTime === 'number' && Number.isFinite(state.serverTime)) {
+      setServerTimeOffsetMs(state.serverTime - Date.now());
+    }
+    setRoomState(state);
+  }, []);
 
   const saveSession = useCallback((roomCode: string, pid: string, sessionToken: string) => {
     try {
@@ -76,7 +105,7 @@ export function usePartySocket() {
             setReconnecting(false);
             if (res?.ok && res.state && res.playerId) {
               setPlayerId(res.playerId);
-              setRoomState(res.state);
+              applyRoomState(res.state);
             } else {
               clearSession();
             }
@@ -98,7 +127,7 @@ export function usePartySocket() {
     });
 
     socket.on('room:state', (state: PublicRoomState) => {
-      setRoomState(state);
+      applyRoomState(state);
     });
 
     socket.on('room:kicked', () => {
@@ -112,22 +141,35 @@ export function usePartySocket() {
       strokeListenersRef.current.forEach((fn) => fn(stroke));
     });
 
+    socket.on('draw:preview', (seg: DrawPreviewSegment) => {
+      previewListenersRef.current.forEach((fn) => fn(seg));
+    });
+
+    socket.on('draw:undo', (payload: { strokeId: string }) => {
+      undoListenersRef.current.forEach((fn) => fn(payload.strokeId));
+    });
+
     socket.on('draw:clear', () => {
       clearListenersRef.current.forEach((fn) => fn());
     });
 
     socket.on('reaction:new', (reaction: FloatingReaction) => {
       setReactions((prev) => [...prev.slice(-18), reaction]);
-      setTimeout(() => {
+      const t = window.setTimeout(() => {
+        reactionTimersRef.current.delete(t);
         setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
       }, 2800);
+      reactionTimersRef.current.add(t);
     });
 
+    const timers = reactionTimersRef.current;
     return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      timers.clear();
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [clearSession]);
+  }, [applyRoomState, clearSession]);
 
   const emitAck = useCallback(<T = Record<string, unknown>>(event: string, payload: unknown): Promise<T> => {
     return new Promise((resolve) => {
@@ -160,14 +202,14 @@ export function usePartySocket() {
       if (res.ok && res.roomCode && res.playerId && res.sessionToken && res.state) {
         saveSession(res.roomCode, res.playerId, res.sessionToken);
         setPlayerId(res.playerId);
-        setRoomState(res.state);
+        applyRoomState(res.state);
         return { ok: true as const };
       }
       const errCode = res.error || 'GENERIC';
       setError(errCode);
       return { ok: false as const, error: errCode };
     },
-    [emitAck, saveSession]
+    [applyRoomState, emitAck, saveSession]
   );
 
   const joinRoom = useCallback(
@@ -184,14 +226,14 @@ export function usePartySocket() {
       if (res.ok && res.roomCode && res.playerId && res.sessionToken && res.state) {
         saveSession(res.roomCode, res.playerId, res.sessionToken);
         setPlayerId(res.playerId);
-        setRoomState(res.state);
+        applyRoomState(res.state);
         return { ok: true as const };
       }
       const errCode = res.error || 'GENERIC';
       setError(errCode);
       return { ok: false as const, error: errCode };
     },
-    [emitAck, saveSession]
+    [applyRoomState, emitAck, saveSession]
   );
 
   const leaveRoom = useCallback(() => {
@@ -209,14 +251,7 @@ export function usePartySocket() {
   }, [clearSession, roomState?.code]);
 
   const updateSettings = useCallback(
-    (updates: {
-      language?: Language;
-      selectedGame?: GameType;
-      tournamentMode?: boolean;
-      triviaCategory?: TriviaCategory;
-      triviaDifficulty?: TriviaDifficulty;
-      triviaRounds?: number;
-    }) => {
+    (updates: RoomSettingsUpdate) => {
       if (!roomState) return;
       return emitAck('room:updateSettings', { roomCode: roomState.code, ...updates });
     },
@@ -284,15 +319,37 @@ export function usePartySocket() {
     [emitAck, roomState]
   );
 
-  const submitDuelTap = useCallback(() => {
-    if (!roomState) return;
-    return emitAck('duel:tap', { roomCode: roomState.code });
-  }, [emitAck, roomState]);
+  const submitDuelTap = useCallback(
+    (clientElapsedMs?: number) => {
+      if (!roomState) return;
+      return emitAck('duel:tap', {
+        roomCode: roomState.code,
+        ...(typeof clientElapsedMs === 'number' ? { clientElapsedMs } : {}),
+      });
+    },
+    [emitAck, roomState]
+  );
+
+  const submitC4Move = useCallback(
+    (col: number) => {
+      if (!roomState) return;
+      return emitAck('c4:move', { roomCode: roomState.code, col });
+    },
+    [emitAck, roomState]
+  );
 
   const sendDrawStroke = useCallback(
     (stroke: DrawStroke) => {
       if (!roomState || !socketRef.current) return;
       socketRef.current.emit('draw:stroke', { roomCode: roomState.code, stroke });
+    },
+    [roomState]
+  );
+
+  const sendDrawPreview = useCallback(
+    (seg: DrawPreviewSegment) => {
+      if (!roomState || !socketRef.current) return;
+      socketRef.current.emit('draw:preview', { roomCode: roomState.code, ...seg });
     },
     [roomState]
   );
@@ -333,6 +390,20 @@ export function usePartySocket() {
     };
   }, []);
 
+  const subscribeDrawPreview = useCallback((fn: (seg: DrawPreviewSegment) => void) => {
+    previewListenersRef.current.add(fn);
+    return () => {
+      previewListenersRef.current.delete(fn);
+    };
+  }, []);
+
+  const subscribeDrawUndo = useCallback((fn: (strokeId: string) => void) => {
+    undoListenersRef.current.add(fn);
+    return () => {
+      undoListenersRef.current.delete(fn);
+    };
+  }, []);
+
   const subscribeDrawClear = useCallback((fn: () => void) => {
     clearListenersRef.current.add(fn);
     return () => {
@@ -348,6 +419,7 @@ export function usePartySocket() {
     setError,
     reconnecting,
     reactions,
+    serverTimeOffsetMs,
     createRoom,
     joinRoom,
     leaveRoom,
@@ -361,12 +433,16 @@ export function usePartySocket() {
     imposterVote,
     submitLikelyVote,
     submitDuelTap,
+    submitC4Move,
     sendDrawStroke,
+    sendDrawPreview,
     sendDrawClear,
     sendDrawUndo,
     submitDrawGuess,
     sendReaction,
     subscribeDrawStroke,
+    subscribeDrawPreview,
+    subscribeDrawUndo,
     subscribeDrawClear,
   };
 }

@@ -1,13 +1,19 @@
-import { Clock, Eraser, Pencil, Send, Trash2, Undo2 } from 'lucide-react';
+import { Clock, Eraser, FastForward, PaintBucket, Pencil, Send, Trash2, Undo2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useI18n } from '../../i18n/LanguageContext';
-import type { DrawStroke, PublicDrawState, PublicRoomState } from '../../types';
+import type { DrawPreviewSegment, DrawStroke, PublicDrawState, PublicRoomState } from '../../types';
 import { unlockAchievement } from '../../utils/achievements';
 import { soundManager } from '../../utils/soundManager';
 import { Leaderboard } from './Leaderboard';
 
 const COLORS = ['#ffffff', '#38bdf8', '#ff6b6b', '#a3e635', '#facc15', '#a855f7', '#fb923c'];
+const BRUSH_SIZES = [
+  { label: 'S', value: 4 },
+  { label: 'M', value: 8 },
+  { label: 'L', value: 14 },
+  { label: 'XL', value: 22 },
+];
 const BG_COLOR = '#0f172a';
 
 interface DrawGuessViewProps {
@@ -15,17 +21,78 @@ interface DrawGuessViewProps {
   game: PublicDrawState;
   playerId: string;
   isTvHost: boolean;
+  serverTimeOffsetMs: number;
   onSendStroke: (stroke: DrawStroke) => void;
+  onSendPreview: (seg: DrawPreviewSegment) => void;
   onUndoStroke: () => void;
   onClearCanvas: () => void;
   onSubmitGuess: (text: string) => Promise<{ ok: boolean; isCorrect?: boolean; error?: string }>;
+  onSkipRound: () => void;
   subscribeStroke: (fn: (stroke: DrawStroke) => void) => () => void;
+  subscribePreview: (fn: (seg: DrawPreviewSegment) => void) => () => void;
+  subscribeUndo: (fn: (strokeId: string) => void) => () => void;
   subscribeClear: (fn: () => void) => () => void;
   onReturnToLobby: () => void;
+  onRematch: () => void;
+  onRandomNext: () => void;
+}
+
+function hexToRgba(hex: string): [number, number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+function floodFill(ctx: CanvasRenderingContext2D, nx: number, ny: number, hexColor: string) {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  const startX = Math.max(0, Math.min(w - 1, Math.floor(nx * w)));
+  const startY = Math.max(0, Math.min(h - 1, Math.floor(ny * h)));
+  const img = ctx.getImageData(0, 0, w, h);
+  const data = img.data;
+  const targetIdx = (startY * w + startX) * 4;
+  const tr = data[targetIdx];
+  const tg = data[targetIdx + 1];
+  const tb = data[targetIdx + 2];
+  const [fr, fg, fb, fa] = hexToRgba(hexColor);
+
+  const tol = 28;
+  if (Math.abs(tr - fr) <= tol && Math.abs(tg - fg) <= tol && Math.abs(tb - fb) <= tol) {
+    return;
+  }
+
+  const stack: number[] = [startX, startY];
+  const visited = new Uint8Array(w * h);
+  while (stack.length > 0) {
+    const y = stack.pop()!;
+    const x = stack.pop()!;
+    if (x < 0 || x >= w || y < 0 || y >= h) continue;
+    const p = y * w + x;
+    if (visited[p]) continue;
+    const idx = p * 4;
+    if (
+      Math.abs(data[idx] - tr) > tol ||
+      Math.abs(data[idx + 1] - tg) > tol ||
+      Math.abs(data[idx + 2] - tb) > tol
+    ) {
+      continue;
+    }
+    visited[p] = 1;
+    data[idx] = fr;
+    data[idx + 1] = fg;
+    data[idx + 2] = fb;
+    data[idx + 3] = fa;
+    stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function drawStrokeOnCtx(ctx: CanvasRenderingContext2D, stroke: DrawStroke, w: number, h: number) {
   if (stroke.points.length === 0) return;
+  if (stroke.tool === 'fill') {
+    floodFill(ctx, stroke.points[0].x, stroke.points[0].y, stroke.color);
+    return;
+  }
   ctx.save();
   ctx.strokeStyle = stroke.tool === 'eraser' ? BG_COLOR : stroke.color;
   ctx.lineWidth = stroke.size;
@@ -49,23 +116,34 @@ export function DrawGuessView({
   game,
   playerId,
   isTvHost,
+  serverTimeOffsetMs,
   onSendStroke,
+  onSendPreview,
   onUndoStroke,
   onClearCanvas,
   onSubmitGuess,
+  onSkipRound,
   subscribeStroke,
+  subscribePreview,
+  subscribeUndo,
   subscribeClear,
   onReturnToLobby,
+  onRematch,
+  onRandomNext,
 }: DrawGuessViewProps) {
   const { t } = useI18n();
-  const timeLeft = useCountdown(game.endsAt);
+  const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
+  const totalSeconds = Math.max(1, Math.round((game.roundDurationMs ?? 60_000) / 1000));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const localStrokesRef = useRef<DrawStroke[]>([]);
   const drawingRef = useRef(false);
   const activePointsRef = useRef<Array<{ x: number; y: number }>>([]);
+  const lastPreviewAtRef = useRef(0);
   const [color, setColor] = useState(COLORS[1]);
-  const [size, setSize] = useState(6);
-  const [tool, setTool] = useState<'pen' | 'eraser'>('pen');
+  const [size, setSize] = useState(8);
+  const [tool, setTool] = useState<'pen' | 'eraser' | 'fill'>('pen');
   const [guessText, setGuessText] = useState('');
+  const [strokeCount, setStrokeCount] = useState(0);
 
   const isHost = room.hostPlayerId === playerId;
   const me = room.players.find((p) => p.id === playerId);
@@ -86,7 +164,9 @@ export function DrawGuessView({
   }, []);
 
   useEffect(() => {
-    repaintAll(game.strokes);
+    localStrokesRef.current = [...game.strokes];
+    setStrokeCount(game.strokes.length);
+    repaintAll(localStrokesRef.current);
   }, [game.round, game.strokes, repaintAll]);
 
   useEffect(() => {
@@ -97,20 +177,48 @@ export function DrawGuessView({
 
   useEffect(() => {
     const unsubStroke = subscribeStroke((stroke) => {
+      localStrokesRef.current.push(stroke);
+      setStrokeCount(localStrokesRef.current.length);
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (canvas && ctx) {
         drawStrokeOnCtx(ctx, stroke, canvas.width, canvas.height);
       }
     });
+    const unsubPreview = subscribePreview((seg) => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        drawStrokeOnCtx(
+          ctx,
+          { id: 'preview', points: [seg.from, seg.to], color: seg.color, size: seg.size, tool: seg.tool },
+          canvas.width,
+          canvas.height
+        );
+      }
+    });
+    const unsubUndo = subscribeUndo((strokeId) => {
+      const idx = localStrokesRef.current.findIndex((s) => s.id === strokeId);
+      if (idx >= 0) {
+        localStrokesRef.current.splice(idx, 1);
+      } else {
+        localStrokesRef.current.pop();
+      }
+      setStrokeCount(localStrokesRef.current.length);
+      repaintAll(localStrokesRef.current);
+    });
     const unsubClear = subscribeClear(() => {
+      localStrokesRef.current = [];
+      setStrokeCount(0);
       repaintAll([]);
     });
     return () => {
       unsubStroke();
+      unsubPreview();
+      unsubUndo();
       unsubClear();
     };
-  }, [repaintAll, subscribeClear, subscribeStroke]);
+  }, [repaintAll, subscribeClear, subscribePreview, subscribeStroke, subscribeUndo]);
 
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -123,26 +231,51 @@ export function DrawGuessView({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!game.isDrawer || game.stage !== 'drawing') return;
+    const pt = getNormalizedPoint(e);
+
+    if (tool === 'fill') {
+      const stroke: DrawStroke = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        points: [pt],
+        color,
+        size,
+        tool: 'fill',
+      };
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        drawStrokeOnCtx(ctx, stroke, canvas.width, canvas.height);
+      }
+      localStrokesRef.current.push(stroke);
+      setStrokeCount(localStrokesRef.current.length);
+      onSendStroke(stroke);
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
-    const pt = getNormalizedPoint(e);
     activePointsRef.current = [pt];
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current || !game.isDrawer || game.stage !== 'drawing') return;
+    if (!drawingRef.current || !game.isDrawer || game.stage !== 'drawing' || tool === 'fill') return;
     const pt = getNormalizedPoint(e);
+    const prev = activePointsRef.current[activePointsRef.current.length - 1];
     activePointsRef.current.push(pt);
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (canvas && ctx && activePointsRef.current.length >= 2) {
-      const lastTwo = activePointsRef.current.slice(-2);
+    if (canvas && ctx && prev) {
       drawStrokeOnCtx(
         ctx,
-        { id: 'tmp', points: lastTwo, color, size, tool },
+        { id: 'tmp', points: [prev, pt], color, size, tool },
         canvas.width,
         canvas.height
       );
+      const now = performance.now();
+      if (now - lastPreviewAtRef.current >= 28) {
+        lastPreviewAtRef.current = now;
+        onSendPreview({ from: prev, to: pt, color, size, tool });
+      }
     }
   };
 
@@ -151,19 +284,21 @@ export function DrawGuessView({
     drawingRef.current = false;
     const pts = activePointsRef.current;
     activePointsRef.current = [];
-    if (pts.length === 0) return;
+    if (pts.length === 0 || tool === 'fill') return;
 
-    // Chunk long strokes safely under schema max (200 points)
     for (let i = 0; i < pts.length; i += 180) {
       const chunk = pts.slice(i, i + 181);
-      onSendStroke({
+      const stroke: DrawStroke = {
         id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
         points: chunk,
         color,
         size,
         tool,
-      });
+      };
+      localStrokesRef.current.push(stroke);
+      onSendStroke(stroke);
     }
+    setStrokeCount(localStrokesRef.current.length);
   };
 
   const handleGuessSubmit = async (e: React.FormEvent) => {
@@ -179,14 +314,14 @@ export function DrawGuessView({
   if (game.stage === 'podium') {
     return (
       <div className="mx-auto max-w-2xl space-y-5">
-        <Leaderboard players={room.players} isPodium />
-        {isHost && (
-          <div className="flex justify-center">
-            <button onClick={onReturnToLobby} className="btn-primary px-8 py-3">
-              {t.app.returnToLobby}
-            </button>
-          </div>
-        )}
+        <Leaderboard
+          players={room.players}
+          isPodium
+          isHost={isHost}
+          onRematch={onRematch}
+          onRandomNext={onRandomNext}
+          onReturnToLobby={onReturnToLobby}
+        />
       </div>
     );
   }
@@ -198,7 +333,7 @@ export function DrawGuessView({
           <span className="rounded-full border border-arcade-border bg-arcade-card px-3 py-1 font-mono text-xs font-bold text-arcade-blue">
             {game.round} / {game.totalRounds}
           </span>
-          <span className="text-sm font-semibold text-white">
+          <span className="text-sm font-semibold text-white" aria-live="polite">
             {game.isDrawer ? (
               <>
                 {t.party.draw.yourTurn}{' '}
@@ -213,11 +348,28 @@ export function DrawGuessView({
           </span>
         </div>
 
-        <span className="flex items-center gap-1.5 rounded-full border border-arcade-blue/50 bg-arcade-blue/10 px-3 py-1 font-mono text-sm font-bold text-arcade-blue">
-          <Clock className="h-4 w-4" />
-          {timeLeft}
-          {t.app.seconds}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 rounded-full border border-arcade-blue/50 bg-arcade-blue/10 px-3 py-1 font-mono text-sm font-bold text-arcade-blue">
+            <Clock className="h-4 w-4" />
+            {timeLeft}
+            {t.app.seconds}
+          </span>
+          {isHost && (
+            <button onClick={onSkipRound} className="btn-ghost p-2 text-xs" title={t.party.skipRound}>
+              <FastForward className="h-4 w-4 text-arcade-blue" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Progress bar */}
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-arcade-card">
+        <div
+          className={`h-full transition-all duration-300 ${timeLeft <= 10 ? 'bg-arcade-coral' : 'bg-arcade-blue'}`}
+          style={{
+            width: `${game.stage === 'drawing' ? Math.min(100, (timeLeft / totalSeconds) * 100) : 100}%`,
+          }}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -226,8 +378,8 @@ export function DrawGuessView({
           <div className="relative overflow-hidden rounded-2xl border-2 border-arcade-border bg-slate-900">
             <canvas
               ref={canvasRef}
-              width={800}
-              height={500}
+              width={640}
+              height={400}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
@@ -238,7 +390,10 @@ export function DrawGuessView({
               aria-label="Shared drawing canvas"
             />
             {game.stage === 'roundEnd' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/80 p-4 text-center backdrop-blur-sm animate-popIn">
+              <div
+                className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/80 p-4 text-center backdrop-blur-sm animate-popIn"
+                aria-live="polite"
+              >
                 <p className="text-sm font-semibold text-slate-300">{t.party.draw.roundEndTitle}</p>
                 <p className="mt-1 font-display text-4xl font-bold text-arcade-neon">{game.secretWord}</p>
               </div>
@@ -254,26 +409,31 @@ export function DrawGuessView({
                     type="button"
                     onClick={() => {
                       setColor(c);
-                      setTool('pen');
+                      if (tool === 'eraser') setTool('pen');
                     }}
                     className={`h-7 w-7 rounded-full border-2 transition-transform ${
-                      tool === 'pen' && color === c ? 'border-white scale-110' : 'border-slate-700'
+                      tool !== 'eraser' && color === c ? 'border-white scale-110' : 'border-slate-700'
                     }`}
                     style={{ backgroundColor: c }}
                     aria-label={`Color ${c}`}
                   />
                 ))}
               </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="range"
-                  min={2}
-                  max={24}
-                  value={size}
-                  onChange={(e) => setSize(Number(e.target.value))}
-                  className="w-20 accent-arcade-blue"
-                  aria-label="Brush size"
-                />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1 rounded-lg bg-arcade-card p-0.5">
+                  {BRUSH_SIZES.map((b) => (
+                    <button
+                      key={b.label}
+                      type="button"
+                      onClick={() => setSize(b.value)}
+                      className={`h-7 w-7 rounded-md text-[11px] font-bold transition-colors ${
+                        size === b.value ? 'bg-arcade-blue text-slate-950' : 'text-slate-300'
+                      }`}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => setTool('pen')}
@@ -281,6 +441,14 @@ export function DrawGuessView({
                   aria-label={t.party.draw.pen}
                 >
                   <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTool('fill')}
+                  className={`btn-ghost p-2 ${tool === 'fill' ? 'border-arcade-gold text-arcade-gold' : ''}`}
+                  aria-label={t.party.draw.fill}
+                >
+                  <PaintBucket className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
@@ -293,7 +461,7 @@ export function DrawGuessView({
                 <button
                   type="button"
                   onClick={onUndoStroke}
-                  disabled={game.strokes.length === 0}
+                  disabled={strokeCount === 0}
                   className="btn-ghost p-2"
                   aria-label={t.app.undo}
                   title={t.app.undo}
@@ -303,6 +471,8 @@ export function DrawGuessView({
                 <button
                   type="button"
                   onClick={() => {
+                    localStrokesRef.current = [];
+                    setStrokeCount(0);
                     repaintAll([]);
                     onClearCanvas();
                   }}
@@ -319,7 +489,7 @@ export function DrawGuessView({
         {/* Guess feed */}
         <div className="flex flex-col gap-3">
           <div className="glass-panel flex h-[280px] flex-col p-3 lg:h-[360px]">
-            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1" aria-live="polite">
               {game.guesses.length === 0 ? (
                 <p className="py-8 text-center text-xs text-slate-500">{t.party.draw.noGuesses}</p>
               ) : (
