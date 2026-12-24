@@ -20,10 +20,12 @@ import {
 } from './schemas.js';
 import { getContentStatus } from './services/contentPackService.js';
 import { generateThemedPack, loadPresetPack } from './services/customPackService.js';
+import { captureServerException, initServerSentry } from './services/sentry.js';
 import { fetchTriviaQuestions } from './services/triviaService.js';
 import { registerSocketHandlers } from './socketHandlers/index.js';
 
 const { isProd, port: PORT, corsOrigins: CORS_ORIGINS } = config;
+initServerSentry();
 
 const app = express();
 app.disable('x-powered-by');
@@ -210,8 +212,9 @@ app.use((_req, res) => {
 });
 
 // Global error handler — never leak stack traces or internal errors to clients
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   logger.error({ errName: err.name, errMsg: isProd ? 'internal_error' : err.message }, 'Unhandled Express error');
+  void captureServerException(err, { source: 'express', method: req.method, path: req.path });
   res.status(500).json({ error: 'Internal server error' });
 });
 

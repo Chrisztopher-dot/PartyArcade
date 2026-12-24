@@ -57,6 +57,7 @@ A modern, bilingual (`SV` / `EN`) gaming hub combining **real-time social multip
 - **Zero-Cost Audio & Speech:** Web Audio API `soundManager` (no external audio assets) + `speechManager` (native Web Speech API for Host/TV mode, synced to global Mute and graceful browser fallback)
 - **Defense in Depth:** `helmet`, strict `CORS_ORIGIN`, `express-rate-limit`, Socket.io throttling (`100 KB` payload cap), **Zod** env & payload validation, SSRF guards, `Cache-Control: no-store`, global error handler (no stack trace leaks), and `pino` log redaction
 - **Supply Chain & Secret Protection:** `.gitignore`, `.dockerignore`, `.gitleaks.toml`, custom `npm run security:check`, Dependabot grouping, and **0 vulnerabilities** (`npm audit`)
+- **Optional Error Tracking (Sentry Free Tier):** Zero-dependency, dynamically loaded Sentry envelope reporters (`SENTRY_DSN` / `VITE_SENTRY_DSN`) with low default `tracesSampleRate` (`0.05`), aggressive scrubbing of `sessionToken`/keys/headers/room codes, and fallback to `pino` / `console.error` when unset
 
 ---
 
@@ -123,7 +124,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
 npm run lint            # ESLint (client, server, e2e)
 npm run typecheck       # TypeScript strict typecheck
-npm test                # Vitest 5 unit tests (61 tests)
+npm test                # Vitest 5 unit tests (70 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml  # Rust AI tests (3 tests)
 npm run build           # Production build (server + client PWA + code-split chunks)
 npm run test:e2e        # Playwright E2E (dual-context sync + all games on mobile/tablet/desktop)
@@ -137,7 +138,7 @@ The [infra/](infra/) directory provisions:
 - VPC with public and private subnets (ready for ElastiCache Redis / ECS Fargate)
 - Least-privilege Security Groups (HTTP/HTTPS only; internal Redis port `6379` restricted to app SG)
 - Hardened Amazon Linux 2023 EC2 host (IMDSv2 with `hop_limit = 1`, encrypted gp3 volume, SSM Session Manager)
-- **AWS SSM Parameter Store** ([infra/secrets.tf](infra/secrets.tf)) for `SecureString` secrets (`ignore_changes` prevents secrets from entering state/Git)
+- **AWS SSM Parameter Store** ([infra/secrets.tf](infra/secrets.tf)) for `SecureString` secrets (`redis_url`, `llm_api_key`, `sentry_dsn`) and optional runtime config (`ignore_changes` prevents secrets from entering state/Git), synced securely to `.env` via [scripts/sync-ssm-env.sh](scripts/sync-ssm-env.sh) during CD
 - Optional **AWS ALB with TLS 1.3** & HTTP→HTTPS `301` redirect ([infra/alb_tls.tf](infra/alb_tls.tf))
 - **CloudWatch** Log Group + CPU and status-check alarms
 
@@ -162,6 +163,8 @@ terraform validate
 - **v1.6 — Rust/WASM Engine & Advanced Games:** Added a zero-dependency **Rust → WebAssembly (`21 KB`)** Negamax + Alpha-Beta Pruning Connect Four AI engine ([wasm-engine/](wasm-engine/)), compiled into `client/public/wasm/party_engine.wasm` with offline PWA precaching and TypeScript fallback. Added **Connect Four** (vs. Rust AI depths 2/4/6 or local 2P), **Neon Snake** (wrap/walls toggle + swipe/D-pad), **Minesweeper** (first-click-safe flood fill + mobile flag mode), and PartyBox **Reaction Duel** (millisecond multiplayer showdown with false-start traps). Added `rust-wasm` CI job and unit tests across Rust & TypeScript.
 - **v1.7 — Polish, Online 1v1, Live Canvas & Scaling Hardening:** Fixed Connect Four stale AI moves and moved Rust/WASM search into a **Web Worker**, added **clock-skew-safe countdowns** (`serverTime` offset), full `skipRound` across all timed games, smart `kick`/leave round advancement, **45s grace-period host migration**, toast timeout cleanup, React `ErrorBoundary`, and `?game=<id>` URL/Back routing. Added **Connect Four 1v1** online PartyBox mode, per-game lobby settings (**Trivia timer**, **Imposter 2-imposter mode + discuss timer + first speaker**, **Draw & Guess rounds/timer/custom words/progressive letter hints**, **Most Likely rounds**), **live `draw:preview` streaming**, **paint-bucket flood fill**, **O(1) `draw:undo`** backed by atomic Redis lists, **Reaction Duel latency-adjusted scoring + countdown + live leaderboard**, **Podium Rematch / Random Next Game / MVP Awards**, optional **AI Theme Pack generator** (`POST /api/packs/generate` via `LLM_API_KEY`), remembered player profile & **JSON progress backup export/import**, non-blocking Redis `SCAN`, distributed-ready `allowAsync` rate limiting, and accessibility improvements (`Escape` modals, `aria-live`, colorblind-safe markers). Expanded suite to **49 unit tests** and dual-context **Connect Four 1v1** + routing E2E checks.
 - **v1.8 — Host/TV Voice Readout & Safe Free-Tier AI Theme Packs:** Added opt-in **Web Speech API Text-to-Speech** (`speechManager.ts`) for Host/TV mode synced with `sv-SE`/`en-US` and global Mute (`subscribeMute`), reading questions/answers in **Quick Quiz** and prompts/winners in **Most Likely To** with graceful fallback when unsupported. Hardened `POST /api/packs/generate` for public zero-cost hosting: defaults to Google Gemini's free OpenAI-compatible API (`LLM_API_KEY`, configurable `LLM_API_URL`/`LLM_MODEL` with HTTPS validation), adds strict per-IP rate limiting (`LLM_RATE_LIMIT_MAX=5` / `LLM_RATE_LIMIT_WINDOW_MINUTES=15`) + room existence check, strips markdown code fences from JSON responses, and adds **4 bilingual local example theme packs** (`GET /api/packs/presets`, `POST /api/packs/preset`) so everything works out of the box without API keys. Expanded suite to **61 unit tests**.
+- **Optional Sentry Setup (Free Tier):** Added zero-dependency, lazy-loaded Sentry envelope reporting (`server/src/services/sentry.ts`, `client/src/utils/sentry.ts`) gated strictly on `SENTRY_DSN` / `VITE_SENTRY_DSN` with `tracesSampleRate=0.05`, session deduplication/caps, aggressive PII/token/room-code scrubbing, `pino` redaction, and scoped Nginx CSP `connect-src` rules for `*.ingest*.sentry.io`.
+- **v1.9 — Full Deployment Chain Sync (Terraform SSM → CD → Docker & Render):** Connected all optional LLM theme pack and Sentry variables across `infra/secrets.tf` (`SecureString` + `ignore_changes`), `infra/main.tf` (`jq` bootstrap), `scripts/sync-ssm-env.sh` (allow-listed, mode-`600` atomic sync skipping `PLACEHOLDER_*` values), hardened keyless `.github/workflows/cd.yml` (input validation + `jq -n` SSM payload), `client/Dockerfile`, `docker-compose.yml`, and `render.yaml`. Expanded suite to **70 unit tests**.
 
 ---
 
@@ -190,7 +193,7 @@ terraform validate
 │       ├── services/       # triviaService, contentRotation, contentPackService, customPackService
 │       └── socketHandlers/ # Real-time game engine & distributed-ready rate limiter
 ├── infra/                  # Terraform AWS VPC, SGs, EC2, ALB TLS, SSM Secrets, CloudWatch, Caddyfile
-├── scripts/                # security-check.mjs (pre-push & CI secret/key scanner)
+├── scripts/                # security-check.mjs & sync-ssm-env.sh (SSM -> mode-600 .env sync)
 ├── docs/                   # architecture.md, api.md, content-updates.md, content-feed.json & screenshots/
 ├── tests/e2e/              # Playwright dual-context sync & responsive QA tests
 ├── .github/                # CI (5 jobs incl. Rust WASM & Playwright), CD (AWS OIDC) & Dependabot

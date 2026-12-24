@@ -2,13 +2,22 @@
 # AWS SSM Parameter Store (Production Secrets & Runtime Config)
 # ------------------------------------------------------------------------------
 # Real secret values are intentionally managed outside Terraform state/Git.
-# Populate them securely after `terraform apply`, e.g.:
+# Populate optional/secret values securely after `terraform apply`, e.g.:
 #   aws ssm put-parameter --overwrite --type SecureString \
 #     --name "/partyarcade/prod/redis_url" \
 #     --value "rediss://default:STRONG_PASSWORD@your-redis-host:6379"
 #   aws ssm put-parameter --overwrite --type SecureString \
 #     --name "/partyarcade/prod/llm_api_key" \
-#     --value "YOUR_PROVIDER_KEY"
+#     --value "YOUR_FREE_GEMINI_KEY"
+#   aws ssm put-parameter --overwrite --type SecureString \
+#     --name "/partyarcade/prod/sentry_dsn" \
+#     --value "https://PUBLIC@oXXXX.ingest.sentry.io/PROJECT_ID"
+#   aws ssm put-parameter --overwrite --type String \
+#     --name "/partyarcade/prod/vite_sentry_dsn" \
+#     --value "https://PUBLIC@oXXXX.ingest.sentry.io/PROJECT_ID"
+#
+# During deployment, `scripts/sync-ssm-env.sh` pulls these parameters into a
+# mode-600 `.env` file while skipping PLACEHOLDER_* values.
 # ==============================================================================
 
 resource "aws_ssm_parameter" "cors_origin" {
@@ -68,9 +77,97 @@ resource "aws_ssm_parameter" "require_redis_tls" {
 
 resource "aws_ssm_parameter" "llm_api_key" {
   name        = "/${var.project_name}/${var.environment}/llm_api_key"
-  description = "Optional server-only LLM API key (leave placeholder if unused)"
+  description = "Optional server-only LLM API key (e.g. free Google Gemini key; leave placeholder if unused)"
   type        = "SecureString"
   value       = "PLACEHOLDER_UNUSED"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "llm_api_url" {
+  name        = "/${var.project_name}/${var.environment}/llm_api_url"
+  description = "Optional HTTPS OpenAI-compatible chat completions URL (defaults to Google Gemini)"
+  type        = "String"
+  value       = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "llm_model" {
+  name        = "/${var.project_name}/${var.environment}/llm_model"
+  description = "Optional LLM model name for themed pack generation"
+  type        = "String"
+  value       = "gemini-2.5-flash"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "llm_rate_limit_max" {
+  name        = "/${var.project_name}/${var.environment}/llm_rate_limit_max"
+  description = "Strict per-IP max requests for POST /api/packs/generate per window"
+  type        = "String"
+  value       = "5"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "llm_rate_limit_window_minutes" {
+  name        = "/${var.project_name}/${var.environment}/llm_rate_limit_window_minutes"
+  description = "Rate-limit window in minutes for POST /api/packs/generate"
+  type        = "String"
+  value       = "15"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "sentry_dsn" {
+  name        = "/${var.project_name}/${var.environment}/sentry_dsn"
+  description = "Optional server-only Sentry DSN (leave placeholder to keep Sentry disabled)"
+  type        = "SecureString"
+  value       = "PLACEHOLDER_UNUSED"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "sentry_traces_sample_rate" {
+  name        = "/${var.project_name}/${var.environment}/sentry_traces_sample_rate"
+  description = "Optional server Sentry traces sample rate (0.0-1.0, low default for free tier)"
+  type        = "String"
+  value       = "0.05"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "vite_sentry_dsn" {
+  name        = "/${var.project_name}/${var.environment}/vite_sentry_dsn"
+  description = "Optional public client Sentry ingest DSN (never put auth tokens here!)"
+  type        = "String"
+  value       = "PLACEHOLDER_UNUSED"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+resource "aws_ssm_parameter" "vite_sentry_traces_sample_rate" {
+  name        = "/${var.project_name}/${var.environment}/vite_sentry_traces_sample_rate"
+  description = "Optional client Sentry traces sample rate (0.0-1.0, low default for free tier)"
+  type        = "String"
+  value       = "0.05"
 
   lifecycle {
     ignore_changes = [value]

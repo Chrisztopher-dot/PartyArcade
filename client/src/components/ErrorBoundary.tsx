@@ -17,6 +17,14 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error('PartyArcade UI error boundary caught:', error, info);
+    if (import.meta.env.VITE_SENTRY_DSN) {
+      void import('../utils/sentry').then((m) =>
+        m.captureClientException(error, {
+          source: 'ErrorBoundary',
+          componentStack: info.componentStack,
+        })
+      );
+    }
   }
 
   render() {

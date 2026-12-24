@@ -32,6 +32,10 @@ const EnvSchema = z.object({
   LLM_MODEL: z.string().min(1).max(80).optional(),
   LLM_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(60).default(5),
   LLM_RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  // Optional Sentry error tracking (server-only DSN — leave empty to disable)
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.05),
+  SENTRY_ENVIRONMENT: z.string().min(1).max(40).optional(),
 });
 
 export type AppConfig = {
@@ -50,6 +54,9 @@ export type AppConfig = {
   llmModel?: string;
   llmRateLimitMax: number;
   llmRateLimitWindowMs: number;
+  sentryDsn?: string;
+  sentryTracesSampleRate: number;
+  sentryEnvironment: string;
 };
 
 export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -115,6 +122,27 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  const sentryDsn = data.SENTRY_DSN?.trim() || undefined;
+  if (sentryDsn) {
+    let parsedDsn: URL;
+    try {
+      parsedDsn = new URL(sentryDsn);
+    } catch {
+      throw new Error('SENTRY_DSN must be a valid Sentry DSN URL.');
+    }
+    const allowLocalSentry =
+      !isProd &&
+      parsedDsn.protocol === 'http:' &&
+      (parsedDsn.hostname === 'localhost' || parsedDsn.hostname === '127.0.0.1');
+    if (parsedDsn.protocol !== 'https:' && !allowLocalSentry) {
+      throw new Error('SENTRY_DSN must use HTTPS (HTTP allowed only for localhost in dev).');
+    }
+    const projectId = parsedDsn.pathname.split('/').filter(Boolean).pop();
+    if (!parsedDsn.username || !projectId || !/^\d+$/.test(projectId)) {
+      throw new Error('SENTRY_DSN must include a public key and numeric project ID.');
+    }
+  }
+
   return {
     nodeEnv: data.NODE_ENV,
     isProd,
@@ -131,6 +159,9 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
     llmModel: data.LLM_MODEL?.trim() || undefined,
     llmRateLimitMax: data.LLM_RATE_LIMIT_MAX,
     llmRateLimitWindowMs: data.LLM_RATE_LIMIT_WINDOW_MINUTES * 60_000,
+    sentryDsn,
+    sentryTracesSampleRate: data.SENTRY_TRACES_SAMPLE_RATE,
+    sentryEnvironment: data.SENTRY_ENVIRONMENT?.trim() || data.NODE_ENV,
   };
 }
 

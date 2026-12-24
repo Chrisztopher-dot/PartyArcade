@@ -39,6 +39,9 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_RATE_LIMIT_MAX: ${LLM_RATE_LIMIT_MAX:-5}
       LLM_RATE_LIMIT_WINDOW_MINUTES: ${LLM_RATE_LIMIT_WINDOW_MINUTES:-15}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.05}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     # Bound to loopback only; public traffic enters through Nginx on port 8080
     ports:
       - "127.0.0.1:3001:3001"
@@ -68,6 +71,8 @@ services:
       args:
         VITE_API_URL: ""
         VITE_SOCKET_URL: ""
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_TRACES_SAMPLE_RATE: ${VITE_SENTRY_TRACES_SAMPLE_RATE:-0.05}
     container_name: partyarcade-client
     restart: unless-stopped
     ports:

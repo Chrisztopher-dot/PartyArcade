@@ -28,6 +28,24 @@ services:
         sync: false
       - key: CONTENT_FEED_URL
         value: https://raw.githubusercontent.com/Chrisztopher-dot/PartyArcade/main/docs/content-feed.json
+      # Optional free-tier AI theme packs (leave empty to use built-in local themes)
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_API_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
+      - key: LLM_RATE_LIMIT_MAX
+        value: "5"
+      - key: LLM_RATE_LIMIT_WINDOW_MINUTES
+        value: "15"
+      # Optional free-tier Sentry error tracking (leave empty to disable)
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_TRACES_SAMPLE_RATE
+        value: "0.05"
+      - key: SENTRY_ENVIRONMENT
+        value: production
 
   - type: web
     name: partyarcade-client
@@ -43,3 +61,8 @@ services:
         sync: false
       - key: VITE_SOCKET_URL
         sync: false
+      # Optional public client Sentry ingest DSN (never put auth tokens here)
+      - key: VITE_SENTRY_DSN
+        sync: false
+      - key: VITE_SENTRY_TRACES_SAMPLE_RATE
+        value: "0.05"

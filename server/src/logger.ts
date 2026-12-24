@@ -13,6 +13,7 @@ export const logger = pino({
       'req.headers["x-api-key"]',
       'res.headers["set-cookie"]',
       'LLM_API_KEY',
+      'SENTRY_DSN',
       'REDIS_URL',
       '*.password',
       '*.token',

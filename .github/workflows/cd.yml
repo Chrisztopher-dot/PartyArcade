@@ -39,16 +39,38 @@ jobs:
         env:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
           APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
           DEPLOY_ENV: ${{ inputs.environment || 'prod' }}
         run: |
+          # Validate inputs strictly before building remote shell commands
+          if [[ ! "$DEPLOY_ENV" =~ ^(prod|staging)$ ]]; then
+            echo "Invalid DEPLOY_ENV" >&2
+            exit 1
+          fi
+          if [[ ! "$APP_DOMAIN" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+            echo "Invalid APP_DOMAIN" >&2
+            exit 1
+          fi
+          if [[ ! "$AWS_REGION" =~ ^[a-z0-9-]+$ ]]; then
+            echo "Invalid AWS_REGION" >&2
+            exit 1
+          fi
+
+          COMMANDS_JSON="$(jq -n \
+            --arg env "$DEPLOY_ENV" \
+            --arg region "$AWS_REGION" \
+            --arg domain "$APP_DOMAIN" \
+            '{commands: [
+              "set -euo pipefail",
+              "cd /opt/partyarcade",
+              "git fetch origin main && git checkout main && git pull --ff-only origin main",
+              "bash scripts/sync-ssm-env.sh \($env) \($region)",
+              "DOMAIN=\($domain) docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build",
+              "docker image prune -f"
+            ]}')"
+
           aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
             --comment "PartyArcade CD deploy ($DEPLOY_ENV)" \
-            --parameters 'commands=[
-              "set -euo pipefail",
-              "cd /opt/partyarcade",
-              "git fetch origin main && git checkout main && git pull --ff-only origin main",
-              "DOMAIN='"$APP_DOMAIN"' docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build",
-              "docker image prune -f"
-            ]'
+            --parameters "$COMMANDS_JSON"

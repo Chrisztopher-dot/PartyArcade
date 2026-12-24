@@ -234,7 +234,7 @@ resource "aws_instance" "app_host" {
     #!/bin/bash
     set -euxo pipefail
     dnf update -y
-    dnf install -y docker git
+    dnf install -y docker git jq
     systemctl enable --now docker
     usermod -aG docker ec2-user
     mkdir -p /usr/local/lib/docker/cli-plugins

@@ -32,6 +32,9 @@ const IGNORE_FILES = new Set([
 ]);
 
 const FORBIDDEN_FILE_REGEX = /\.(?:pem|key|crt|csr|p12|pfx|jks|keystore|tfstate|tfvars|rdb)$/i;
+// Public client vars matching SECRET/KEY/TOKEN/PASSWORD/CREDENTIAL/PRIVATE are forbidden.
+// Note: VITE_SENTRY_DSN is intentionally allowed — a Sentry DSN is a public ingest URL,
+// whereas SENTRY_AUTH_TOKEN / SENTRY_SECRET remain strictly blocked.
 const UNSAFE_VITE_ENV_REGEX = /^VITE_[A-Z0-9_]*(?:SECRET|KEY|TOKEN|PASSWORD|CREDENTIAL|PRIVATE)[A-Z0-9_]*=/gm;
 
 const PATTERNS = [
