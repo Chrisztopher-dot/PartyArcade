@@ -302,7 +302,7 @@ export function WordleGame() {
       )}
 
       {/* Board */}
-      <div className="mx-auto mb-4 grid max-w-[295px] gap-1.5 sm:mb-5 sm:max-w-[330px] sm:gap-2" role="grid" aria-label="Word Puzzle Grid">
+      <div className="mx-auto mb-4 grid max-w-[295px] gap-1.5 sm:mb-5 sm:max-w-[330px] sm:gap-2" role="grid" aria-label={t.arcade.wordle.gridAria}>
         {Array.from({ length: MAX_GUESSES }).map((_, rowIdx) => {
           const isCurrent = rowIdx === guesses.length && status === 'playing';
           const word = rowIdx < guesses.length ? guesses[rowIdx] : isCurrent ? currentGuess : '';
@@ -351,6 +351,7 @@ export function WordleGame() {
                   target,
                   won: status === 'won',
                   lang: dictLang,
+                  uiLang: language,
                   isDaily: dailyMode,
                   dateKey: getTodayKey(),
                 })
@@ -368,7 +369,7 @@ export function WordleGame() {
       )}
 
       {/* Custom On-Screen Keyboard (with Å Ä Ö for Swedish) */}
-      <div className="space-y-1.5" role="group" aria-label="On-screen keyboard">
+      <div className="space-y-1.5" role="group" aria-label={t.arcade.wordle.keyboardAria}>
         {KEYBOARD_ROWS[dictLang].map((row, rIdx) => (
           <div key={rIdx} className="flex justify-center gap-1 sm:gap-1.5">
             {row.map((key) => {

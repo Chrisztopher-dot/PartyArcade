@@ -58,7 +58,7 @@ describe('Zod validation & sanitization', () => {
 
   it('validates CreateRoom payload defaults', () => {
     const parsed = CreateRoomSchema.parse({ playerName: 'Alice' });
-    expect(parsed.language).toBe('sv');
+    expect(parsed.language).toBe('en');
     expect(parsed.hostIsPlayer).toBe(true);
     expect(parsed.selectedGame).toBe('trivia');
   });

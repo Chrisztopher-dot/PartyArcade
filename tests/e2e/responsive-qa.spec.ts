@@ -80,7 +80,7 @@ for (const vp of VIEWPORTS) {
 
       // Word Puzzle (Swedish with Å/Ä/Ö on-screen keyboard)
       await page.getByRole('button', { name: /Ordpussel/i }).click();
-      await expect(page.getByRole('grid', { name: /Word Puzzle Grid/i })).toBeVisible();
+      await expect(page.getByRole('grid', { name: /Ordpussel-bräde|Word Puzzle Grid/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:wordle-sv`);
       await page.getByRole('button', { name: 'Å', exact: true }).click();
       await page.getByRole('button', { name: 'Ä', exact: true }).click();

@@ -22,10 +22,7 @@ function detectInitialLanguage(): Language {
   } catch {
     // ignore storage errors
   }
-  if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('en')) {
-    return 'en';
-  }
-  return 'sv';
+  return 'en';
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {

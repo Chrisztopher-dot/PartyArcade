@@ -528,7 +528,7 @@ export function CyberBreakerGame() {
     targetXRef.current = Math.max(0, Math.min(WORLD_W, normX * WORLD_W));
   };
 
-  const shareText = `PartyArcade Cyber Breaker 🚀\nLevel ${hud.level} · ${hud.score} pts · Max Combo ${hud.maxCombo}x`;
+  const shareText = `PartyArcade Cyber Breaker 🚀\n${t.arcade.breaker.level} ${hud.level} · ${hud.score} ${t.app.points} · ${t.arcade.breaker.maxComboLabel} ${hud.maxCombo}x`;
 
   return (
     <div className="mx-auto max-w-[720px] space-y-3">
@@ -541,7 +541,7 @@ export function CyberBreakerGame() {
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full border border-arcade-coral/40 bg-arcade-coral/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-arcade-coral">
               <Zap className="h-3 w-3" />
-              60 FPS CANVAS
+              {t.arcade.breaker.canvasBadge}
             </span>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-slate-400">{t.arcade.breaker.hint}</p>
@@ -635,7 +635,7 @@ export function CyberBreakerGame() {
         </div>
         <div className="col-span-2 sm:col-span-1 glass-panel px-3.5 py-2 text-center">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{t.arcade.breaker.lives}</p>
-          <div className="mt-1 flex items-center justify-center gap-1.5" aria-label={`${hud.lives} lives`}>
+          <div className="mt-1 flex items-center justify-center gap-1.5" aria-label={`${hud.lives} ${t.arcade.breaker.livesAria}`}>
             {[0, 1, 2].map((idx) => (
               <span
                 key={idx}
@@ -653,7 +653,7 @@ export function CyberBreakerGame() {
         <canvas
           ref={canvasRef}
           role="application"
-          aria-label="Cyber Breaker game canvas"
+          aria-label={t.arcade.breaker.canvasAria}
           className="block w-full aspect-[10/7] touch-none cursor-crosshair select-none"
           onPointerMove={(e) => updatePointerTarget(e.clientX)}
           onPointerDown={(e) => {
@@ -698,7 +698,7 @@ export function CyberBreakerGame() {
                   <h2 className="font-display text-2xl font-bold text-arcade-neon">
                     {t.arcade.breaker.levelClear} {hud.level}!
                   </h2>
-                  <p className="font-mono text-sm text-slate-200">+300 × {hud.level} bonus</p>
+                  <p className="font-mono text-sm text-slate-200">+300 × {hud.level} {t.arcade.breaker.bonusLabel}</p>
                   <button type="button" onClick={advanceLevel} className="btn-lime w-full py-3">
                     <Play className="h-5 w-5" />
                     {t.arcade.breaker.nextLevel}
@@ -711,7 +711,7 @@ export function CyberBreakerGame() {
                     {t.arcade.breaker.gameOver}
                   </h2>
                   <p className="font-mono text-lg font-bold text-white">
-                    {hud.score} pts · {t.arcade.breaker.level} {hud.level}
+                    {hud.score} {t.app.points} · {t.arcade.breaker.level} {hud.level}
                   </p>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <button type="button" onClick={() => startFresh()} className="btn-primary flex-1 py-3">

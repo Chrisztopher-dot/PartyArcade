@@ -241,7 +241,7 @@ export function ImposterView({
                   {p.avatar} <strong className="text-white">{p.name}</strong>
                 </span>
                 <span className="font-mono text-arcade-blue">
-                  {game.voteCounts[p.id] ?? 0} votes · {p.score} pts
+                  {game.voteCounts[p.id] ?? 0} {t.party.likely.votes} · {p.score} {t.app.points}
                 </span>
               </div>
             ))}

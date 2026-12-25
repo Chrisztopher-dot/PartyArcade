@@ -145,7 +145,7 @@ export function MinesweeperGame() {
         </div>
       </div>
 
-      <div className="relative glass-panel p-2.5" role="grid" aria-label="Minesweeper grid">
+      <div className="relative glass-panel p-2.5" role="grid" aria-label={t.arcade.mines.gridAria}>
         <div
           className="grid gap-1"
           style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
@@ -157,7 +157,7 @@ export function MinesweeperGame() {
                 type="button"
                 onClick={() => handleCellClick(r, c)}
                 onContextMenu={(e) => handleRightClick(e, r, c)}
-                aria-label={`Cell ${r + 1},${c + 1}`}
+                aria-label={`${t.arcade.mines.cellAria} ${r + 1},${c + 1}`}
                 className={`flex aspect-square items-center justify-center rounded-md border font-mono text-xs sm:text-sm font-bold touch-manipulation transition-colors ${
                   cell.revealed
                     ? cell.isMine

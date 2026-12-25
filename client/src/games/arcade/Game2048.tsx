@@ -46,7 +46,7 @@ function tileClass(value: number): string {
 }
 
 export function Game2048() {
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const initialChallenge = useRef(readChallengeFromLocation('2048'));
   const [challengeSeed, setChallengeSeed] = useState<string>(() => initialChallenge.current?.seed ?? getTodayKey());
   const [ghostTarget, setGhostTarget] = useState<number | null>(() => {
@@ -310,7 +310,7 @@ export function Game2048() {
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
         role="application"
-        aria-label="2048 game board"
+        aria-label={t.arcade.g2048.boardAria}
       >
         <div className="grid grid-cols-4 gap-2.5">
           {grid.flatMap((row, r) =>
@@ -341,6 +341,7 @@ export function Game2048() {
                     maxTile: getMaxTile(grid),
                     moves,
                     isDaily: dailyMode,
+                    uiLang: language,
                   })
                 }
               />
@@ -376,7 +377,7 @@ export function Game2048() {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Direction controls">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t.arcade.g2048.controlsAria}>
           <div />
           <button
             onClick={() => handleMove('up')}

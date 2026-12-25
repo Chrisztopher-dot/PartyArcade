@@ -307,7 +307,7 @@ const THEME_PACKS: ThemePackDefinition[] = [
         'Superhjälte',
         'Trollstav',
         'Ljussabel',
-        'Filmcamera',
+        'Filmkamera',
         'Strålkastare',
         'Dracula',
         'Röda mattan',

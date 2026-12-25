@@ -39,7 +39,7 @@ import {
 } from '../schemas.js';
 import { getRemoteContentPack } from '../services/contentPackService.js';
 import { pickFreshDrawWord, pickFreshImposterWord, pickFreshItems } from '../services/contentRotation.js';
-import { getRoomCustomTrivia, getRoomCustomWords } from '../services/customPackService.js';
+import { clearRoomCustomPacks, getRoomCustomTrivia, getRoomCustomWords } from '../services/customPackService.js';
 import { fetchTriviaQuestions } from '../services/triviaService.js';
 import type {
   BluffGameState,
@@ -920,8 +920,13 @@ export function registerSocketHandlers(io: Server): void {
       const actor = existing?.players.find((p) => p.id === meta.playerId);
       if (!existing || !actor || actor.socketId !== socket.id) return fail(ack, 'FORBIDDEN');
 
+      const languageChanged = Boolean(parsed.data.language && parsed.data.language !== existing.settings.language);
       const room = await roomManager.updateSettings(parsed.data.roomCode, meta.playerId, parsed.data);
       if (!room) return fail(ack, 'FORBIDDEN');
+
+      if (languageChanged && !parsed.data.customWords) {
+        await clearRoomCustomPacks(room.code);
+      }
 
       await emitRoomState(io, room);
       if (typeof ack === 'function') ack({ ok: true });

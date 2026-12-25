@@ -23,6 +23,11 @@ export const en = {
     returnToLobby: 'Back to Lobby',
     seconds: 's',
     undo: 'Undo',
+    points: 'pts',
+    tvScreenDefault: 'TV Screen',
+    errorTitle: 'Oops! Something went wrong',
+    errorDesc: 'A temporary UI error occurred. Reload to jump back into PartyArcade.',
+    reloadApp: 'Reload App',
   },
   home: {
     heroEyebrow: 'DUAL-MODE ARCADE PLATFORM',
@@ -54,8 +59,8 @@ export const en = {
       likely: { name: 'Most Likely To', desc: 'Vote on funny room prompts simultaneously & reveal the group verdict.' },
       duel: { name: 'Reaction Duel', desc: 'Wait for neon green and tap first! Exact ms scoring & false-start trap.' },
       c4Online: { name: 'Connect Four 1v1', desc: 'Head-to-head online Connect Four battle with room code & spectators.' },
-      bomb: { name: 'Ordbomb', desc: 'Pass the ticking word bomb! Type a valid word with the letter combo before it blows.' },
-      bluff: { name: 'Bluffa Rätt', desc: 'Write a convincing fake answer, mix it with the truth, and fool your friends!' },
+      bomb: { name: 'Word Bomb', desc: 'Pass the ticking word bomb! Type a valid word with the letter combo before it blows.' },
+      bluff: { name: 'Bluff It', desc: 'Write a convincing fake answer, mix it with the truth, and fool your friends!' },
       g2048: { name: '2048', desc: 'Slide & merge tiles to reach 2048. Includes Daily Seed mode.' },
       reflex: { name: 'Reflex', desc: '30-second target rush with combo multipliers.' },
       wordle: { name: 'Word Puzzle', desc: '6 tries to guess the 5-letter word in SV (Å/Ä/Ö) or EN.' },
@@ -250,6 +255,8 @@ export const en = {
       roundEndTitle: 'Time’s up! The word was:',
       noGuesses: 'Guesses will appear here...',
       correctFeed: 'guessed the word!',
+      canvasAria: 'Shared drawing canvas',
+      colorAria: 'Color',
     },
     likely: {
       roundOf: 'Prompt',
@@ -273,6 +280,7 @@ export const en = {
       blueWins: 'wins!',
       draw: 'It’s a draw!',
       spectating: 'Watching 1v1 match',
+      columnAria: 'Column',
     },
     bomb: {
       roundOf: 'Round',
@@ -336,6 +344,8 @@ export const en = {
       down: 'Move down',
       left: 'Move left',
       right: 'Move right',
+      boardAria: '2048 game board',
+      controlsAria: 'Direction controls',
     },
     reflex: {
       title: 'Reflex Rush',
@@ -362,6 +372,8 @@ export const en = {
       dailyDone: 'Daily challenge completed! Come back tomorrow.',
       backspace: 'Delete',
       enter: 'Enter',
+      gridAria: 'Word Puzzle Grid',
+      keyboardAria: 'On-screen keyboard',
     },
     memory: {
       title: 'Memory Match',
@@ -372,6 +384,7 @@ export const en = {
       time: 'Time',
       win: 'All pairs matched!',
       cardAria: 'Memory card',
+      gridAria: 'Memory Match grid',
     },
     c4: {
       title: 'Connect Four',
@@ -387,6 +400,10 @@ export const en = {
       aiWins: 'Rust AI wins!',
       draw: 'Draw!',
       playOnline: 'Play Online 1v1',
+      boardAria: 'Connect Four board',
+      columnAria: 'Column',
+      tsFallbackBadge: 'TS FALLBACK',
+      nodesLabel: 'nodes',
     },
     snake: {
       title: 'Neon Snake',
@@ -394,6 +411,8 @@ export const en = {
       wrapOn: 'Wrap: ON',
       wrapOff: 'Walls: ON',
       gameOver: 'Game Over!',
+      boardAria: 'Neon Snake board',
+      controlsAria: 'Snake controls',
     },
     mines: {
       title: 'Minesweeper',
@@ -402,6 +421,8 @@ export const en = {
       flagOff: 'Flag Mode',
       win: 'Board cleared!',
       lose: 'Boom! Hit a mine.',
+      gridAria: 'Minesweeper grid',
+      cellAria: 'Cell',
     },
     breaker: {
       title: 'Cyber Breaker',
@@ -420,6 +441,11 @@ export const en = {
       powerupFire: 'Plasma',
       powerupLaser: 'Laser',
       powerupShield: 'Shield',
+      canvasBadge: '60 FPS CANVAS',
+      canvasAria: 'Cyber Breaker game canvas',
+      bonusLabel: 'bonus',
+      livesAria: 'lives',
+      maxComboLabel: 'Max Combo',
     },
     othello: {
       title: 'Othello / Reversi',
@@ -445,6 +471,8 @@ export const en = {
       aiWins: 'AI wins!',
       draw: 'Draw!',
       cellLabel: 'Cell',
+      tsFallbackShort: 'TS Fallback',
+      nodesLabel: 'nodes',
     },
   },
   achievements: {

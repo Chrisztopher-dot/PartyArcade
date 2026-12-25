@@ -83,6 +83,15 @@ export async function getRoomCustomWords(roomCode: string, kind: 'imposter' | 'd
   }
 }
 
+export async function clearRoomCustomPacks(roomCode: string): Promise<void> {
+  const upper = roomCode.toUpperCase();
+  await Promise.all([
+    redisStore.del(`${CUSTOM_TRIVIA_PREFIX}${upper}`),
+    redisStore.del(`${CUSTOM_WORDS_PREFIX}imposter:${upper}`),
+    redisStore.del(`${CUSTOM_WORDS_PREFIX}draw:${upper}`),
+  ]);
+}
+
 /**
  * Resolves the LLM OpenAI-compatible endpoint & model.
  * Defaults to Google Gemini's free-tier OpenAI-compatible endpoint unless

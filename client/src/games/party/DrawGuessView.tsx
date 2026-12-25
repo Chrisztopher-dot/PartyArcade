@@ -397,7 +397,7 @@ export function DrawGuessView({
               className={`block w-full aspect-[8/5] touch-none ${
                 game.isDrawer && game.stage === 'drawing' ? 'cursor-crosshair' : 'cursor-default'
               }`}
-              aria-label="Shared drawing canvas"
+              aria-label={t.party.draw.canvasAria}
             />
             {game.stage === 'roundEnd' && (
               <div
@@ -425,7 +425,7 @@ export function DrawGuessView({
                       tool !== 'eraser' && color === c ? 'border-white scale-110' : 'border-slate-700'
                     }`}
                     style={{ backgroundColor: c }}
-                    aria-label={`Color ${c}`}
+                    aria-label={`${t.party.draw.colorAria} ${c}`}
                   />
                 ))}
               </div>

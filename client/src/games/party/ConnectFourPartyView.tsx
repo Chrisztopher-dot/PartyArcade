@@ -94,7 +94,7 @@ export function ConnectFourPartyView({
                   soundManager.pop();
                   onMove(c);
                 }}
-                aria-label={`Column ${c + 1}`}
+                aria-label={`${t.party.c4.columnAria} ${c + 1}`}
                 className={`flex aspect-square items-center justify-center rounded-full border-2 transition-all ${
                   isWinCell(r, c)
                     ? 'border-white ring-2 ring-arcade-neon scale-105'

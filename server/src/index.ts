@@ -136,8 +136,8 @@ app.get('/api/content/status', apiLimiter, async (_req, res) => {
 });
 
 app.get('/api/packs/presets', apiLimiter, (req, res) => {
-  const langParsed = LanguageSchema.safeParse(req.query.lang ?? 'sv');
-  const language = langParsed.success ? langParsed.data : 'sv';
+  const langParsed = LanguageSchema.safeParse(req.query.lang ?? 'en');
+  const language = langParsed.success ? langParsed.data : 'en';
   res.json({ ok: true, language, presets: listThemePackPresets(language) });
 });
 

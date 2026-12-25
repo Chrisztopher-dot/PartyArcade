@@ -9,12 +9,12 @@ test.describe('Ordbomb, Bluffa Rätt, and Pack Share QA', () => {
 
     try {
       await hostPage.goto('/');
-      // Verify Ordbomb & Bluffa Rätt cards appear on Home PartyBox showcase
-      await expect(hostPage.getByTestId('partybox-section').getByRole('button', { name: /Ordbomb/i })).toBeVisible();
-      await expect(hostPage.getByTestId('partybox-section').getByRole('button', { name: /Bluffa Rätt/i })).toBeVisible();
+      // Verify Word Bomb & Bluff It cards appear on Home PartyBox showcase
+      await expect(hostPage.getByTestId('partybox-section').getByRole('button', { name: /Word Bomb|Ordbomb/i })).toBeVisible();
+      await expect(hostPage.getByTestId('partybox-section').getByRole('button', { name: /Bluff It|Bluffa Rätt/i })).toBeVisible();
 
-      // Open Host modal pre-selected to Ordbomb
-      await hostPage.getByTestId('partybox-section').getByRole('button', { name: /Ordbomb/i }).click();
+      // Open Host modal pre-selected to Word Bomb
+      await hostPage.getByTestId('partybox-section').getByRole('button', { name: /Word Bomb|Ordbomb/i }).click();
       await hostPage.locator('#host-player-name').fill('BombHost');
       await hostPage.getByRole('button', { name: /Skapa rum|Create Room/i }).click();
 
@@ -43,7 +43,7 @@ test.describe('Ordbomb, Bluffa Rätt, and Pack Share QA', () => {
 
     try {
       await hostPage.goto('/');
-      await hostPage.getByTestId('partybox-section').getByRole('button', { name: /Bluffa Rätt/i }).click();
+      await hostPage.getByTestId('partybox-section').getByRole('button', { name: /Bluff It|Bluffa Rätt/i }).click();
       await hostPage.locator('#host-player-name').fill('BluffHost');
       await hostPage.getByRole('button', { name: /Skapa rum|Create Room/i }).click();
 

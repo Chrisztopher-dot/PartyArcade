@@ -34,18 +34,18 @@
 
 ## Games Included
 
-### PartyBox (8 Real-Time Multiplayer Games · `SV` / `EN`)
-4-letter room codes, QR join (`/?room=XXXX`), dual-screen **Host/TV mode**, **Spectator mode** with live emoji reactions, **Tournament Mode** with MVP awards, **Shareable Theme Packs** (`#pack=z1...` URL hashes or 6-char Redis codes), built-in local presets, and optional LLM pack generation (`LLM_API_KEY`).
+### PartyBox (8 Real-Time Multiplayer Games · `EN` default / `SV`)
+4-letter room codes, QR join (`/?room=XXXX`), dual-screen **Host/TV mode**, **Spectator mode** with live emoji reactions, **Tournament Mode** with MVP awards, **Shareable Theme Packs** (`#pack=z1...` URL hashes or 6-char Redis codes, auto-cleared on room language switch), built-in local presets, and optional LLM pack generation (`LLM_API_KEY`).
 
 | Game | Players | Highlights |
 | :--- | :---: | :--- |
-| **Quick Quiz (Trivia)** | 1+ | Configurable timer (`10–30s`), rolling OpenTDB pool (150 Qs cached) + local SV/EN bank + remote feed |
+| **Quick Quiz (Trivia)** | 1+ | Configurable timer (`10–30s`), rolling OpenTDB pool (150 Qs cached) + local EN/SV bank + remote feed |
 | **Imposter** | 3+ | 1 or 2 imposters (5+), role reveal, discussion timer, first-speaker prompt & secret voting |
 | **Draw & Guess** | 2+ | Normalized Canvas with live stroke preview, flood fill, eraser, O(1) Undo, letter hints & spoiler-free feed |
 | **Most Likely To** | 2+ | Simultaneous secret voting ("Vem i rummet?") with animated bar breakdown & consensus bonus |
 | **Reaction Duel** | 1+ | CSPRNG delay (`2–5s`), latency-adjusted ms scoring, false-start traps across 5 fast rounds |
-| **Ordbomb** | 2+ | Hot Potato word bomb with secret server-only fuse, escalating `fuseHeat` ticks & SV/EN dictionary + fallback |
-| **Bluffa Rätt** | 2+ | Fibbage-style bluffing with CSPRNG shuffle, unique-lie grouping & truth/fool scoring |
+| **Word Bomb** *(SV: Ordbomb)* | 2+ | Hot Potato word bomb with secret server-only fuse, escalating `fuseHeat` ticks & EN/SV dictionary + fallback |
+| **Bluff It** *(SV: Bluffa Rätt)* | 2+ | Fibbage-style bluffing with CSPRNG shuffle, unique-lie grouping & truth/fool scoring |
 | **Connect Four 1v1** | 2 | Server-authoritative online Connect Four with win-line highlight & spectator support |
 
 ### Pocket Arcade (9 Offline-First Singleplayer Games · PWA)
@@ -68,7 +68,7 @@
 | **Cloud & IaC** | `infra/`, `.github/workflows/`, `render.yaml` | Terraform AWS VPC/SGs/EC2/ALB/SSM, CloudWatch, Caddy TLS, CI (5 jobs) & OIDC CD |
 | **Backend & Sync** | `server/src/` | Express 5, Socket.io game engine, Redis adapter, Zod 4 validation, pino redaction, theme/share packs |
 | **Rust / WASM** | `wasm-engine/` | Zero-dependency Connect Four & Othello Alpha-Beta AI engines + Rust unit tests |
-| **Frontend & PWA** | `client/src/` | React 19, Tailwind 4, 60 FPS Canvas games, Web Workers, SV/EN i18n, PNG+SVG PWA icons |
+| **Frontend & PWA** | `client/src/` | React 19, Tailwind 4, 60 FPS Canvas games, Web Workers, EN (default) / SV i18n, PNG+SVG PWA icons |
 | **Security & QA** | `SECURITY.md`, `scripts/`, `tests/e2e/` | Secret scanning, SSM env sync, load tester, Playwright sync, reconnect & responsive E2E suites |
 | **Documentation** | `docs/`, `CHANGELOG.md` | Architecture guide, full REST & Socket.io contract, content feeds, screenshots & release history |
 
@@ -130,7 +130,7 @@ npm run typecheck                                                          # Typ
 npm test                                                                   # Vitest 5 unit tests (94 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml                          # Rust AI unit tests (7 tests)
 npm run build                                                              # Production build (server + client PWA)
-npm run test:e2e                                                           # Playwright E2E (sync, Ordbomb/Bluffa Rätt, reconnect & responsive QA — 9 tests)
+npm run test:e2e                                                           # Playwright E2E (sync, Word Bomb/Bluff It, reconnect & responsive QA — 9 tests)
 node scripts/load-test.mjs --url http://localhost:3001 --rooms 50 --players 8  # Stress test (50×8 rooms)
 ```
 
@@ -151,8 +151,9 @@ terraform validate
 ---
 
 <details>
-<summary><strong>Recent Releases (v1.10 – v1.12)</strong></summary>
+<summary><strong>Recent Releases (v1.10 – v1.13)</strong></summary>
 
+- **v1.13:** Full **EN (default) / SV** localization audit & hardening — English set as application/schema/HTML default, localized game names (**Word Bomb** / **Bluff It**), localized share text, error boundary, points/votes units & ARIA labels across all games, auto-clearing custom trivia/word packs on room language switch (`clearRoomCustomPacks`), and cleaned Word Puzzle (`wordleWords.ts`) & theme pack (`themePacks.ts`) word lists.
 - **v1.12:** Full QA audit, security scan & hardening — `Cache-Control: no-store` route ordering, `bomb`/`bluff` min-player guards, `verifyHostSession` auth on pack REST endpoints, Ordbomb survivor win fix + live `fuseHeat` timers, Nginx `'wasm-unsafe-eval'` CSP + non-immutable `sw.js`, PNG PWA icons, matching twin-panel **PartyBox (4×2)** & **Pocket Arcade (3×3)** home showcase with feature chips & compact neon badges, bottom achievement toast, symmetrical mobile `ReactionBar`, load-test rejection separation, 2 new E2E specs (**94** JS/TS, **7** Rust, **9** E2E), updated `home-desktop.png`, and clean `npm audit` (**0 vulnerabilities** across all deps) + static security scan.
 - **v1.11:** Host-only Game Show audio pack, **Ordbomb**, **Bluffa Rätt**, shareable custom packs (URL hash + 6-char Redis codes), **Othello Rust/WASM AI** (32 KB combined engine), Ghost Mode `?challenge=` replays, load test script, and mid-round reconnect E2E tests.
 - **v1.10:** Symmetrical hub redesign with category filters and **Cyber Breaker** (60 FPS HiDPI Canvas, 5 levels, 5 power-ups).

@@ -13,7 +13,7 @@ const BEST_MOVES_KEY = 'partyarcade:memory:bestMoves';
 const DAILY_STREAK_KEY = 'partyarcade:memory:dailyStreak';
 
 export function MemoryGame() {
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const [dailyMode, setDailyMode] = useState(false);
   const [deck, setDeck] = useState<MemoryCard[]>(() => createMemoryDeck());
   const [flipped, setFlipped] = useState<number[]>([]);
@@ -152,7 +152,7 @@ export function MemoryGame() {
         </div>
       </div>
 
-      <div className="relative glass-panel p-3" role="grid" aria-label="Memory Match grid">
+      <div className="relative glass-panel p-3" role="grid" aria-label={t.arcade.memory.gridAria}>
         <div className="grid grid-cols-4 gap-2.5">
           {deck.map((card, idx) => {
             const isUp = flipped.includes(idx) || matched.includes(idx);
@@ -188,7 +188,7 @@ export function MemoryGame() {
             <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <ShareButton
                 getText={() =>
-                  buildMemoryShareText({ moves, seconds: elapsedSec, isDaily: dailyMode })
+                  buildMemoryShareText({ moves, seconds: elapsedSec, isDaily: dailyMode, uiLang: language })
                 }
               />
               <button onClick={() => startNewGame(dailyMode)} className="btn-primary">

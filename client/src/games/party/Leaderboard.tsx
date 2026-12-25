@@ -26,7 +26,7 @@ export function Leaderboard({
   onRandomNext,
   onReturnToLobby,
 }: LeaderboardProps) {
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const reducedMotion = useReducedMotion();
   const fanfarePlayedRef = useRef(false);
   const contestants = players.filter((p) => !p.isSpectator);
@@ -83,7 +83,7 @@ export function Leaderboard({
               )}
               <span className="text-3xl sm:text-4xl">{p.avatar}</span>
               <p className="mt-1 w-full truncate text-sm font-bold text-white">{p.name}</p>
-              <p className="font-mono text-xs font-bold text-arcade-blue">{p.score} pts</p>
+              <p className="font-mono text-xs font-bold text-arcade-blue">{p.score} {t.app.points}</p>
               <div
                 className={`mt-2 flex w-full items-start justify-center rounded-t-xl border border-arcade-border bg-arcade-card pt-2 font-display text-xl font-bold ${heights[idx]} ${medals[idx]}`}
               >
@@ -134,7 +134,7 @@ export function Leaderboard({
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-          <ShareButton getText={() => buildPodiumShareText(players, t.party.trivia.podiumTitle)} />
+          <ShareButton getText={() => buildPodiumShareText(players, t.party.trivia.podiumTitle, language)} />
           {isHost && onRematch && (
             <button type="button" onClick={onRematch} className="btn-lime px-5 py-2.5 text-sm">
               <RefreshCw className="h-4 w-4" />

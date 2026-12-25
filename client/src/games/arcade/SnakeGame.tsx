@@ -160,7 +160,7 @@ export function SnakeGame() {
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
         role="application"
-        aria-label="Neon Snake board"
+        aria-label={t.arcade.snake.boardAria}
       >
         <div
           className="grid gap-[2px] rounded-xl bg-arcade-bg p-1"
@@ -214,7 +214,7 @@ export function SnakeGame() {
           <RotateCcw className="h-4 w-4" />
           {t.arcade.newGame}
         </button>
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Snake controls">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t.arcade.snake.controlsAria}>
           <div />
           <button onClick={() => queueDir('up')} className="btn-ghost p-2.5" aria-label={t.arcade.g2048.up}>
             <ArrowUp className="h-4 w-4" />

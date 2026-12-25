@@ -331,7 +331,7 @@ export function OthelloGame() {
 
       {aiStats && mode === 'ai' && (
         <p className="text-center font-mono text-[11px] text-slate-400">
-          {aiStats.engine === 'rust-wasm' ? 'Rust/WASM' : 'TS Fallback'} · {aiStats.nodes} nodes · {aiStats.timeMs} ms
+          {aiStats.engine === 'rust-wasm' ? 'Rust/WASM' : t.arcade.othello.tsFallbackShort} · {aiStats.nodes} {t.arcade.othello.nodesLabel} · {aiStats.timeMs} ms
         </p>
       )}
     </div>

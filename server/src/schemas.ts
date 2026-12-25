@@ -36,7 +36,7 @@ export const AvatarSchema = z.string().min(1).max(8).default('🎮');
 export const CreateRoomSchema = z.object({
   playerName: PlayerNameSchema,
   avatar: AvatarSchema.optional(),
-  language: LanguageSchema.default('sv'),
+  language: LanguageSchema.default('en'),
   hostIsPlayer: z.boolean().default(true),
   selectedGame: GameTypeSchema.default('trivia'),
 });
@@ -193,7 +193,7 @@ export const GeneratePackSchema = z.object({
     .string()
     .transform((s) => sanitizeText(s, 80))
     .refine((s) => s.length >= 2, 'Topic must be at least 2 characters'),
-  language: LanguageSchema.default('sv'),
+  language: LanguageSchema.default('en'),
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(10),
   roomCode: RoomCodeSchema.optional(),
@@ -202,7 +202,7 @@ export const GeneratePackSchema = z.object({
 
 export const PresetPackSchema = z.object({
   presetId: z.string().min(2).max(32).regex(/^[a-z0-9_-]+$/i),
-  language: LanguageSchema.default('sv'),
+  language: LanguageSchema.default('en'),
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(12),
   roomCode: RoomCodeSchema.optional(),
@@ -242,7 +242,7 @@ export const SharePackSchema = z
       .string()
       .transform((s) => sanitizeText(s, 60))
       .optional(),
-    language: LanguageSchema.default('sv'),
+    language: LanguageSchema.default('en'),
     kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
     words: CustomWordsSchema.optional(),
     questions: z.array(SharedTriviaQuestionSchema).max(20).optional(),

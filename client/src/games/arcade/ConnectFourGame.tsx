@@ -118,7 +118,7 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
             <h1 className="font-display text-3xl font-bold text-white">{t.arcade.c4.title}</h1>
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300">
               <Cpu className="h-3 w-3" />
-              {wasmActive ? 'RUST + WASM' : 'TS FALLBACK'}
+              {wasmActive ? 'RUST + WASM' : t.arcade.c4.tsFallbackBadge}
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-400">{t.arcade.c4.hint}</p>
@@ -179,7 +179,7 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
           </div>
           {aiStats && (
             <span className="font-mono text-[11px] text-slate-400">
-              {aiStats.nodes.toLocaleString()} nodes · {aiStats.timeMs} ms
+              {aiStats.nodes.toLocaleString()} {t.arcade.c4.nodesLabel} · {aiStats.timeMs} ms
             </span>
           )}
         </div>
@@ -207,7 +207,7 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
       </div>
 
       {/* Board */}
-      <div className="glass-panel p-2.5 sm:p-3.5" role="application" aria-label="Connect Four board">
+      <div className="glass-panel p-2.5 sm:p-3.5" role="application" aria-label={t.arcade.c4.boardAria}>
         <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
           {board.map((row, r) =>
             row.map((cell, c) => (
@@ -216,7 +216,7 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
                 type="button"
                 disabled={Boolean(winner || isDraw || thinking)}
                 onClick={() => void handleColumnClick(c)}
-                aria-label={`Column ${c + 1}`}
+                aria-label={`${t.arcade.c4.columnAria} ${c + 1}`}
                 className={`flex aspect-square items-center justify-center rounded-full border-2 transition-transform touch-manipulation ${
                   cell === 0
                     ? 'border-arcade-border bg-arcade-bg/85 hover:border-arcade-blue/60'

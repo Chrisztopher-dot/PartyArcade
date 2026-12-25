@@ -43,7 +43,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = name.trim() || (hostIsPlayer ? 'Host' : 'TV Screen');
+    const trimmed = name.trim() || (hostIsPlayer ? t.party.hostBadge : t.app.tvScreenDefault);
     saveProfile({ name: name.trim(), avatar });
     await onSubmit({
       playerName: trimmed,

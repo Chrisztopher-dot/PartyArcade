@@ -25,6 +25,11 @@ export const sv: TranslationDict = {
     returnToLobby: 'Tillbaka till lobbyn',
     seconds: 's',
     undo: 'Ångra',
+    points: 'p',
+    tvScreenDefault: 'TV-skärm',
+    errorTitle: 'Hoppsan! Något gick fel',
+    errorDesc: 'Ett tillfälligt fel uppstod i gränssnittet. Ladda om för att fortsätta spela PartyArcade.',
+    reloadApp: 'Ladda om appen',
   },
   home: {
     heroEyebrow: 'DUBBELLA SPELLÄGEN',
@@ -252,6 +257,8 @@ export const sv: TranslationDict = {
       roundEndTitle: 'Tiden är ute! Ordet var:',
       noGuesses: 'Gissningar visas här...',
       correctFeed: 'gissade rätt!',
+      canvasAria: 'Delad rityta',
+      colorAria: 'Färg',
     },
     likely: {
       roundOf: 'Fråga',
@@ -275,6 +282,7 @@ export const sv: TranslationDict = {
       blueWins: 'vinner!',
       draw: 'Oavgjort!',
       spectating: 'Tittar på 1v1-match',
+      columnAria: 'Kolumn',
     },
     bomb: {
       roundOf: 'Runda',
@@ -338,6 +346,8 @@ export const sv: TranslationDict = {
       down: 'Flytta ned',
       left: 'Flytta vänster',
       right: 'Flytta höger',
+      boardAria: '2048-spelbräde',
+      controlsAria: 'Riktningskontroller',
     },
     reflex: {
       title: 'Reflex Rush',
@@ -364,6 +374,8 @@ export const sv: TranslationDict = {
       dailyDone: 'Dagens utmaning är klar! Kom tillbaka imorgon.',
       backspace: 'Radera',
       enter: 'Skicka',
+      gridAria: 'Ordpussel-bräde',
+      keyboardAria: 'Skärmtangentbord',
     },
     memory: {
       title: 'Memory Match',
@@ -374,6 +386,7 @@ export const sv: TranslationDict = {
       time: 'Tid',
       win: 'Alla par matchade!',
       cardAria: 'Memorybricka',
+      gridAria: 'Memory-bräde',
     },
     c4: {
       title: 'Fyra i rad',
@@ -389,6 +402,10 @@ export const sv: TranslationDict = {
       aiWins: 'Rust-AI vinner!',
       draw: 'Oavgjort!',
       playOnline: 'Spela online 1v1',
+      boardAria: 'Fyra i rad-bräde',
+      columnAria: 'Kolumn',
+      tsFallbackBadge: 'TS-RESERV',
+      nodesLabel: 'noder',
     },
     snake: {
       title: 'Neon Snake',
@@ -396,6 +413,8 @@ export const sv: TranslationDict = {
       wrapOn: 'Wrap: PÅ',
       wrapOff: 'Väggar: PÅ',
       gameOver: 'Spelet slut!',
+      boardAria: 'Neon Snake-bräde',
+      controlsAria: 'Snake-kontroller',
     },
     mines: {
       title: 'Minröj',
@@ -404,6 +423,8 @@ export const sv: TranslationDict = {
       flagOff: 'Flaggläge',
       win: 'Fältet rensat!',
       lose: 'Pang! Du träffade en mina.',
+      gridAria: 'Minröj-bräde',
+      cellAria: 'Ruta',
     },
     breaker: {
       title: 'Cyber Breaker',
@@ -422,6 +443,11 @@ export const sv: TranslationDict = {
       powerupFire: 'Plasma',
       powerupLaser: 'Laser',
       powerupShield: 'Sköld',
+      canvasBadge: '60 FPS CANVAS',
+      canvasAria: 'Cyber Breaker-spelyta',
+      bonusLabel: 'bonus',
+      livesAria: 'liv',
+      maxComboLabel: 'Max combo',
     },
     othello: {
       title: 'Othello / Reversi',
@@ -447,6 +473,8 @@ export const sv: TranslationDict = {
       aiWins: 'AI vinner!',
       draw: 'Oavgjort!',
       cellLabel: 'Ruta',
+      tsFallbackShort: 'TS-reserv',
+      nodesLabel: 'noder',
     },
   },
   achievements: {

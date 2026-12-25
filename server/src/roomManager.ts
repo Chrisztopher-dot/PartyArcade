@@ -532,6 +532,7 @@ class RoomManager {
     const room = await this.getRoom(roomCode);
     if (!room || room.hostPlayerId !== actorId) return null;
 
+    const languageChanged = Boolean(updates.language && updates.language !== room.settings.language);
     if (updates.language) room.settings.language = updates.language;
     if (updates.selectedGame) room.selectedGame = updates.selectedGame;
     if (typeof updates.tournamentMode === 'boolean') room.settings.tournamentMode = updates.tournamentMode;
@@ -545,7 +546,11 @@ class RoomManager {
     if (updates.drawSeconds) room.settings.drawSeconds = updates.drawSeconds;
     if (updates.likelyRounds) room.settings.likelyRounds = updates.likelyRounds;
     if (updates.bluffRounds) room.settings.bluffRounds = updates.bluffRounds;
-    if (Array.isArray(updates.customWords)) room.settings.customWords = updates.customWords.slice(0, 60);
+    if (Array.isArray(updates.customWords)) {
+      room.settings.customWords = updates.customWords.slice(0, 60);
+    } else if (languageChanged) {
+      room.settings.customWords = [];
+    }
 
     await this.saveRoom(room);
     return room;
