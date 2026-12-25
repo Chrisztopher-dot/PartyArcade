@@ -1,6 +1,8 @@
 import { Clock, Eraser, FastForward, PaintBucket, Pencil, Send, Trash2, Undo2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
+import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { DrawPreviewSegment, DrawStroke, PublicDrawState, PublicRoomState } from '../../types';
 import { unlockAchievement } from '../../utils/achievements';
@@ -133,6 +135,7 @@ export function DrawGuessView({
 }: DrawGuessViewProps) {
   const { t } = useI18n();
   const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
+  const reducedMotion = useReducedMotion();
   const totalSeconds = Math.max(1, Math.round((game.roundDurationMs ?? 60_000) / 1000));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const localStrokesRef = useRef<DrawStroke[]>([]);
@@ -146,6 +149,7 @@ export function DrawGuessView({
   const [strokeCount, setStrokeCount] = useState(0);
 
   const isHost = room.hostPlayerId === playerId;
+  useHostCountdownTick(isHost, game.stage === 'drawing', timeLeft, `draw:${game.round}`);
   const me = room.players.find((p) => p.id === playerId);
   const isSpectator = Boolean(me?.isSpectator);
   const drawer = room.players.find((p) => p.id === game.currentDrawerId);
@@ -349,7 +353,13 @@ export function DrawGuessView({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 rounded-full border border-arcade-blue/50 bg-arcade-blue/10 px-3 py-1 font-mono text-sm font-bold text-arcade-blue">
+          <span
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-sm font-bold ${
+              game.stage === 'drawing' && timeLeft > 0 && timeLeft <= 5
+                ? `border-arcade-coral bg-arcade-coral/20 text-arcade-coral ${reducedMotion ? '' : 'tension-pulse'}`
+                : 'border-arcade-blue/50 bg-arcade-blue/10 text-arcade-blue'
+            }`}
+          >
             <Clock className="h-4 w-4" />
             {timeLeft}
             {t.app.seconds}

@@ -12,14 +12,23 @@ import { logger } from './logger.js';
 import { redisStore } from './redisClient.js';
 import { roomManager } from './roomManager.js';
 import {
+  ApplySharedPackSchema,
   GeneratePackSchema,
   LanguageSchema,
   PresetPackSchema,
   RoomCodeSchema,
+  ShareCodeSchema,
+  SharePackSchema,
   TriviaQuerySchema,
 } from './schemas.js';
 import { getContentStatus } from './services/contentPackService.js';
-import { generateThemedPack, loadPresetPack } from './services/customPackService.js';
+import {
+  applySharedPackToRoom,
+  createSharedPack,
+  generateThemedPack,
+  getSharedPack,
+  loadPresetPack,
+} from './services/customPackService.js';
 import { captureServerException, initServerSentry } from './services/sentry.js';
 import { fetchTriviaQuestions } from './services/triviaService.js';
 import { registerSocketHandlers } from './socketHandlers/index.js';
@@ -87,6 +96,14 @@ const generatePackLimiter = rateLimit({
     error: 'RATE_LIMITED',
     message: 'Too many AI pack requests. Please wait before generating another pack.',
   },
+});
+
+const sharePackWriteLimiter = rateLimit({
+  windowMs: 10 * 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'RATE_LIMITED' },
 });
 
 // ---------------- Health & Observability ----------------
@@ -157,6 +174,50 @@ app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
     return;
   }
   res.json(result);
+});
+
+app.post('/api/packs/share', sharePackWriteLimiter, async (req, res) => {
+  const parsed = SharePackSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'INVALID_PACK', details: parsed.error.issues });
+    return;
+  }
+  const stored = await createSharedPack(parsed.data);
+  res.status(201).json({ ok: true, code: stored.code, expiresInSeconds: stored.expiresInSeconds, pack: stored });
+});
+
+app.get('/api/packs/share/:code', apiLimiter, async (req, res) => {
+  const parsed = ShareCodeSchema.safeParse(req.params.code);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'INVALID_SHARE_CODE' });
+    return;
+  }
+  const pack = await getSharedPack(parsed.data);
+  if (!pack) {
+    res.status(404).json({ ok: false, error: 'PACK_NOT_FOUND' });
+    return;
+  }
+  res.json({ ok: true, pack });
+});
+
+app.post('/api/packs/share/:code/apply', apiLimiter, async (req, res) => {
+  const codeParsed = ShareCodeSchema.safeParse(req.params.code);
+  const bodyParsed = ApplySharedPackSchema.safeParse(req.body);
+  if (!codeParsed.success || !bodyParsed.success) {
+    res.status(400).json({ ok: false, error: 'INVALID_SHARE_CODE' });
+    return;
+  }
+  const room = await roomManager.getRoom(bodyParsed.data.roomCode);
+  if (!room) {
+    res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+    return;
+  }
+  const pack = await applySharedPackToRoom(codeParsed.data, room.code);
+  if (!pack) {
+    res.status(404).json({ ok: false, error: 'PACK_NOT_FOUND' });
+    return;
+  }
+  res.json({ ok: true, pack });
 });
 
 app.get('/api/trivia', apiLimiter, async (req, res) => {

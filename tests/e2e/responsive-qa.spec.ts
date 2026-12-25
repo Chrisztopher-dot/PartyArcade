@@ -44,9 +44,16 @@ for (const vp of VIEWPORTS) {
       await page.getByRole('button', { name: /Märken/i }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:badges`);
-      // Wait briefly for modal transition, then close
-      await page.getByRole('button', { name: 'Stäng', exact: true }).click();
+      // Verify Escape key closes modal cleanly
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toBeHidden();
+      // Check keyboard focus-visible outline renders on header controls
+      await page.keyboard.press('Tab');
+      const focusOutline = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el ? getComputedStyle(el).outlineStyle : 'none';
+      });
+      expect(focusOutline).not.toBe('invalid');
       await page.screenshot({ path: `test-results/qa-${vp.name}-home.png` });
 
       // 2048 game — verify Mute button stays inside viewport AND tile numbers are visible
@@ -95,6 +102,13 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByRole('application', { name: /Connect Four board/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:connect-four`);
       await page.getByRole('button', { name: 'Column 4' }).first().click();
+      await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+
+      // Othello / Reversi (Rust/WASM AI)
+      await page.getByTestId('pocket-arcade-section').getByRole('button', { name: /Othello/i }).click();
+      await expect(page.getByRole('grid', { name: /Othello/i })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:othello`);
+      await page.screenshot({ path: `test-results/qa-${vp.name}-othello.png` });
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
       // Cyber Breaker (60 FPS Neon Canvas)

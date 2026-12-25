@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, Flame, RotateCcw, Trophy, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, Flame, Ghost, Link2, RotateCcw, Trophy, Undo2 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -12,6 +12,13 @@ import {
   type Direction,
   type Grid,
 } from '../../utils/arcadeLogic';
+import {
+  buildChallengeUrl,
+  getDailyGhost,
+  readChallengeFromLocation,
+  saveDailyGhostIfBest,
+  type GhostRun,
+} from '../../utils/challengeReplay';
 import { getTodayKey, hashSeed } from '../../utils/dailySeed';
 import { build2048ShareText } from '../../utils/shareText';
 import { soundManager } from '../../utils/soundManager';
@@ -40,11 +47,23 @@ function tileClass(value: number): string {
 
 export function Game2048() {
   const { t } = useI18n();
-  const [dailyMode, setDailyMode] = useState(false);
-  const [grid, setGrid] = useState<Grid>(() => init2048Board());
+  const initialChallenge = useRef(readChallengeFromLocation('2048'));
+  const [challengeSeed, setChallengeSeed] = useState<string>(() => initialChallenge.current?.seed ?? getTodayKey());
+  const [ghostTarget, setGhostTarget] = useState<number | null>(() => {
+    if (initialChallenge.current) return initialChallenge.current.targetScore;
+    return null;
+  });
+  const [dailyMode, setDailyMode] = useState(() => Boolean(initialChallenge.current));
+  const [grid, setGrid] = useState<Grid>(() =>
+    initialChallenge.current
+      ? init2048Board(hashSeed(`2048:${initialChallenge.current.seed}`))
+      : init2048Board()
+  );
   const [score, setScore] = useState(0);
   const [moves, setMoves] = useState(0);
   const [best, setBest] = useState<number>(() => readJson(BEST_KEY, 0));
+  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() => getDailyGhost('2048'));
+  const [challengeCopied, setChallengeCopied] = useState(false);
   const [streak, setStreak] = useState(() => getStreak(DAILY_STREAK_KEY));
   const [won, setWon] = useState(false);
   const [keepPlaying, setKeepPlaying] = useState(false);
@@ -54,7 +73,12 @@ export function Game2048() {
 
   const startNewGame = useCallback((isDaily: boolean) => {
     setDailyMode(isDaily);
-    const seed = isDaily ? hashSeed(`2048:${getTodayKey()}`) : undefined;
+    const seedStr = getTodayKey();
+    setChallengeSeed(seedStr);
+    const existingGhost = isDaily ? getDailyGhost('2048', seedStr) : null;
+    setDailyGhost(existingGhost);
+    setGhostTarget(isDaily && existingGhost ? existingGhost.score : null);
+    const seed = isDaily ? hashSeed(`2048:${seedStr}`) : undefined;
     setGrid(init2048Board(seed));
     setScore(0);
     setMoves(0);
@@ -64,6 +88,27 @@ export function Game2048() {
     setGameOver(false);
     soundManager.click();
   }, []);
+
+  const handleCopyChallenge = async () => {
+    const runScore = Math.max(score, dailyGhost?.score ?? 0);
+    if (runScore <= 0) return;
+    const url = buildChallengeUrl({
+      game: '2048',
+      seed: dailyMode ? challengeSeed : getTodayKey(),
+      score: runScore,
+      dateKey: dailyMode ? challengeSeed : getTodayKey(),
+      meta: { maxTile: Math.max(getMaxTile(grid), dailyGhost?.meta.maxTile ?? 0), moves },
+      savedAt: Date.now(),
+    });
+    try {
+      await navigator.clipboard.writeText(url);
+      setChallengeCopied(true);
+      soundManager.correct();
+      window.setTimeout(() => setChallengeCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleUndo = useCallback(() => {
     if (!prevSnapshot) return;
@@ -111,6 +156,17 @@ export function Game2048() {
           setStreak(updated);
           unlockAchievement('daily_streaker');
         }
+        if (dailyMode) {
+          const res = saveDailyGhostIfBest({
+            game: '2048',
+            seed: challengeSeed,
+            score: score + result.gained,
+            dateKey: challengeSeed,
+            meta: { maxTile, moves: moves + 1 },
+            savedAt: Date.now(),
+          });
+          if (res.saved) setDailyGhost(res.best);
+        }
         if (maxTile >= 2048 && !won) {
           setWon(true);
           soundManager.fanfare();
@@ -123,7 +179,7 @@ export function Game2048() {
         return nextGrid;
       });
     },
-    [dailyMode, gameOver, keepPlaying, moves, score, won]
+    [challengeSeed, dailyMode, gameOver, keepPlaying, moves, score, won]
   );
 
   useEffect(() => {
@@ -222,6 +278,32 @@ export function Game2048() {
           <p className="font-mono text-xl font-bold text-arcade-coral">{streak.current}</p>
         </div>
       </div>
+
+      {(ghostTarget !== null || dailyMode) && (
+        <div
+          aria-live="polite"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arcade-purple/40 bg-arcade-purple/10 px-3.5 py-2 text-xs"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold text-purple-200">
+            <Ghost className="h-4 w-4 text-arcade-purple" />
+            {ghostTarget !== null
+              ? score > ghostTarget
+                ? `${t.arcade.ghostBeaten} (${ghostTarget})`
+                : `${t.arcade.ghostTarget}: ${ghostTarget}`
+              : `${t.arcade.bestToday}: ${dailyGhost?.score ?? 0}`}
+          </span>
+          {(score > 0 || (dailyGhost?.score ?? 0) > 0) && (
+            <button
+              type="button"
+              onClick={() => void handleCopyChallenge()}
+              className="inline-flex items-center gap-1 rounded-lg border border-arcade-purple/50 bg-arcade-bg px-2.5 py-1 text-[11px] font-bold text-white hover:border-arcade-neon"
+            >
+              <Link2 className="h-3 w-3 text-arcade-neon" />
+              {challengeCopied ? t.arcade.challengeCopied : t.arcade.challengeFriend}
+            </button>
+          )}
+        </div>
+      )}
 
       <div
         className="relative glass-panel p-3 touch-none select-none"

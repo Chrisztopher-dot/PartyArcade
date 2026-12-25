@@ -1,6 +1,8 @@
 import { Clock, EyeOff, FastForward, Mic, RefreshCw, ShieldAlert, Shuffle, Vote } from 'lucide-react';
 import { useEffect } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
+import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicImposterState, PublicRoomState } from '../../types';
 import { unlockAchievement } from '../../utils/achievements';
@@ -35,11 +37,19 @@ export function ImposterView({
 }: ImposterViewProps) {
   const { t } = useI18n();
   const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
+  const reducedMotion = useReducedMotion();
   const isHost = room.hostPlayerId === playerId;
   const me = room.players.find((p) => p.id === playerId);
   const isSpectator = Boolean(me?.isSpectator);
   const contestants = room.players.filter((p) => !p.isSpectator);
   const hasVoted = game.votedPlayerIds.includes(playerId);
+
+  useHostCountdownTick(
+    isHost,
+    game.stage === 'discuss' || game.stage === 'vote',
+    timeLeft,
+    `imposter:${game.stage}`
+  );
 
   useEffect(() => {
     if (game.stage === 'results' && !isSpectator && !isTvHost) {
@@ -64,7 +74,13 @@ export function ImposterView({
           {t.party.imposter.categoryLabel}: <strong className="text-arcade-blue">{game.category}</strong>
         </span>
         {game.stage !== 'results' && (
-          <span className="flex items-center gap-1.5 rounded-full border border-arcade-coral/50 bg-arcade-coral/10 px-3 py-1 font-mono text-sm font-bold text-arcade-coral">
+          <span
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-sm font-bold ${
+              timeLeft > 0 && timeLeft <= 5
+                ? `border-arcade-coral bg-arcade-coral/25 text-arcade-coral ${reducedMotion ? '' : 'tension-pulse'}`
+                : 'border-arcade-coral/50 bg-arcade-coral/10 text-arcade-coral'
+            }`}
+          >
             <Clock className="h-4 w-4" />
             {timeLeft}
             {t.app.seconds}

@@ -1,6 +1,8 @@
 import { Clock, FastForward, Sparkles } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
+import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicLikelyState, PublicRoomState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
@@ -34,16 +36,36 @@ export function MostLikelyView({
 }: MostLikelyViewProps) {
   const { t } = useI18n();
   const timeLeft = useCountdown(game.endsAt, serverTimeOffsetMs);
+  const reducedMotion = useReducedMotion();
   const isHost = room.hostPlayerId === playerId;
   const me = room.players.find((p) => p.id === playerId);
   const isSpectator = Boolean(me?.isSpectator);
   const contestants = room.players.filter((p) => !p.isSpectator);
   const hasVoted = game.votedPlayerIds.includes(playerId);
   const lastSpokenKeyRef = useRef<string | null>(null);
+  const lastRevealCueRef = useRef<string | null>(null);
   const winnerNames = contestants
     .filter((p) => game.winnerIds.includes(p.id))
     .map((w) => w.name)
     .join(', ');
+
+  useHostCountdownTick(isHost, game.stage === 'vote', timeLeft, `likely:${game.round}`);
+
+  useEffect(() => {
+    if (!isHost || game.stage !== 'reveal') return;
+    const key = `likely-reveal:${game.round}`;
+    if (lastRevealCueRef.current !== key) {
+      lastRevealCueRef.current = key;
+      soundManager.drumrollReveal(520);
+    }
+  }, [isHost, game.stage, game.round]);
+
+  useEffect(() => {
+    if (!isHost) return;
+    return () => {
+      soundManager.cancelShowCues();
+    };
+  }, [isHost]);
 
   useEffect(() => {
     if (!isTvHost) return;
@@ -96,7 +118,13 @@ export function MostLikelyView({
         <span className="rounded-full border border-arcade-border bg-arcade-card px-3 py-1 font-mono text-xs font-bold text-arcade-purple">
           {t.party.likely.roundOf} {game.round} / {game.totalRounds}
         </span>
-        <span className="flex items-center gap-1.5 rounded-full border border-arcade-blue/50 bg-arcade-blue/10 px-3 py-1 font-mono text-sm font-bold text-arcade-blue">
+        <span
+          className={`flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-sm font-bold ${
+            game.stage === 'vote' && timeLeft > 0 && timeLeft <= 5
+              ? `border-arcade-coral bg-arcade-coral/20 text-arcade-coral ${reducedMotion ? '' : 'tension-pulse'}`
+              : 'border-arcade-blue/50 bg-arcade-blue/10 text-arcade-blue'
+          }`}
+        >
           <Clock className="h-4 w-4" />
           {timeLeft}
           {t.app.seconds}
@@ -142,7 +170,10 @@ export function MostLikelyView({
           ))}
         </div>
       ) : (
-        <div className="glass-panel p-5 space-y-4 animate-popIn" aria-live="polite">
+        <div
+          className={`glass-panel p-5 space-y-4 ${reducedMotion ? '' : 'animate-popIn'}`}
+          aria-live="polite"
+        >
           {winners.length > 0 && (
             <p className="text-center font-display text-xl font-bold text-arcade-neon">
               {t.party.likely.winnerBanner} {winners.map((w) => `${w.avatar} ${w.name}`).join(', ')}

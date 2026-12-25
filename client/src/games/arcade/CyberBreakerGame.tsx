@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
+import { Calendar, Ghost, Link2, Pause, Play, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareButton } from '../../components/ShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -15,6 +15,14 @@ import {
   type BreakerEvent,
   type BreakerState,
 } from '../../utils/breakerEngine';
+import {
+  buildChallengeUrl,
+  getDailyGhost,
+  readChallengeFromLocation,
+  saveDailyGhostIfBest,
+  type GhostRun,
+} from '../../utils/challengeReplay';
+import { getTodayKey, hashSeed } from '../../utils/dailySeed';
 import { soundManager } from '../../utils/soundManager';
 import { readJson, writeJson } from '../../utils/storage';
 
@@ -62,8 +70,23 @@ function drawRoundedRect(
 
 export function CyberBreakerGame() {
   const { t } = useI18n();
+  const initialChallenge = useRef(readChallengeFromLocation('breaker'));
+  const [dailyMode, setDailyMode] = useState(() => Boolean(initialChallenge.current));
+  const [seedKey, setSeedKey] = useState<string>(() => initialChallenge.current?.seed ?? getTodayKey());
+  const [ghostTarget, setGhostTarget] = useState<number | null>(() => initialChallenge.current?.targetScore ?? null);
+  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() => getDailyGhost('breaker'));
+  const [challengeCopied, setChallengeCopied] = useState(false);
+  const dailyModeRef = useRef(dailyMode);
+  const seedKeyRef = useRef(seedKey);
+  dailyModeRef.current = dailyMode;
+  seedKeyRef.current = seedKey;
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef<BreakerState>(createInitialBreakerState(1));
+  const stateRef = useRef<BreakerState>(
+    initialChallenge.current
+      ? createInitialBreakerState(1, hashSeed(`breaker:${initialChallenge.current.seed}`))
+      : createInitialBreakerState(1)
+  );
   const targetXRef = useRef<number>(WORLD_W / 2);
   const keysRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
   const starsRef = useRef<Star[]>(makeStars());
@@ -88,6 +111,17 @@ export function CyberBreakerGame() {
     if (s.score > bestRef.current) {
       bestRef.current = s.score;
       writeJson(BEST_KEY, s.score);
+    }
+    if (dailyModeRef.current && s.score > 0) {
+      const saved = saveDailyGhostIfBest({
+        game: 'breaker',
+        seed: seedKeyRef.current,
+        score: s.score,
+        dateKey: seedKeyRef.current,
+        meta: { level: s.level, maxCombo: s.maxCombo },
+        savedAt: Date.now(),
+      });
+      if (saved.saved) setDailyGhost(saved.best);
     }
     setHud({
       status: s.status,
@@ -116,8 +150,12 @@ export function CyberBreakerGame() {
     else if (events.includes('paddleHit')) soundManager.pop();
   }, []);
 
-  const startFresh = useCallback(() => {
-    const next = createInitialBreakerState(1);
+  const startFresh = useCallback((forceDaily?: boolean) => {
+    const isDaily = forceDaily ?? dailyModeRef.current;
+    const key = isDaily ? seedKeyRef.current || getTodayKey() : getTodayKey();
+    setDailyMode(isDaily);
+    setSeedKey(key);
+    const next = createInitialBreakerState(1, isDaily ? hashSeed(`breaker:${key}`) : undefined);
     next.status = 'playing';
     stateRef.current = next;
     targetXRef.current = WORLD_W / 2;
@@ -125,6 +163,27 @@ export function CyberBreakerGame() {
     soundManager.click();
     syncHud(next);
   }, [syncHud]);
+
+  const handleCopyChallenge = async () => {
+    const runScore = Math.max(hud.score, dailyGhost?.score ?? 0);
+    if (runScore <= 0) return;
+    const url = buildChallengeUrl({
+      game: 'breaker',
+      seed: dailyMode ? seedKey : getTodayKey(),
+      score: runScore,
+      dateKey: dailyMode ? seedKey : getTodayKey(),
+      meta: { level: Math.max(hud.level, dailyGhost?.meta.level ?? 1), maxCombo: hud.maxCombo },
+      savedAt: Date.now(),
+    });
+    try {
+      await navigator.clipboard.writeText(url);
+      setChallengeCopied(true);
+      soundManager.correct();
+      window.setTimeout(() => setChallengeCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const advanceLevel = useCallback(() => {
     const next = startNextLevel(stateRef.current);
@@ -488,7 +547,27 @@ export function CyberBreakerGame() {
           <p className="mt-1 text-xs sm:text-sm text-slate-400">{t.arcade.breaker.hint}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const nextDaily = !dailyMode;
+              if (nextDaily) {
+                const today = getTodayKey();
+                setSeedKey(today);
+                const g = getDailyGhost('breaker', today);
+                setDailyGhost(g);
+                setGhostTarget(g ? g.score : null);
+              } else {
+                setGhostTarget(null);
+              }
+              startFresh(nextDaily);
+            }}
+            className={`btn-ghost px-3 py-2 text-xs ${dailyMode ? 'border-arcade-neon/60 text-arcade-neon' : ''}`}
+          >
+            <Calendar className="h-4 w-4" />
+            <span className="hidden sm:inline">{t.arcade.dailyMode}</span>
+          </button>
           <button
             type="button"
             disabled={hud.status !== 'playing' && hud.status !== 'paused'}
@@ -498,12 +577,38 @@ export function CyberBreakerGame() {
           >
             {hud.status === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
           </button>
-          <button type="button" onClick={startFresh} className="btn-ghost px-3 py-2 text-xs">
+          <button type="button" onClick={() => startFresh()} className="btn-ghost px-3 py-2 text-xs">
             <RotateCcw className="h-4 w-4" />
             <span className="hidden sm:inline">{t.arcade.newGame}</span>
           </button>
         </div>
       </div>
+
+      {(ghostTarget !== null || dailyMode) && (
+        <div
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arcade-purple/40 bg-arcade-purple/10 px-3.5 py-2 text-xs"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold text-purple-200">
+            <Ghost className="h-4 w-4 text-arcade-purple" />
+            {ghostTarget !== null
+              ? hud.score > ghostTarget
+                ? `${t.arcade.ghostBeaten} (${ghostTarget})`
+                : `${t.arcade.ghostTarget}: ${ghostTarget}`
+              : `${t.arcade.bestToday}: ${dailyGhost?.score ?? 0}`}
+          </span>
+          {(hud.score > 0 || (dailyGhost?.score ?? 0) > 0) && (
+            <button
+              type="button"
+              onClick={() => void handleCopyChallenge()}
+              className="inline-flex items-center gap-1 rounded-lg border border-arcade-purple/50 bg-arcade-bg px-2.5 py-1 text-[11px] font-bold text-white hover:border-arcade-neon"
+            >
+              <Link2 className="h-3 w-3 text-arcade-neon" />
+              {challengeCopied ? t.arcade.challengeCopied : t.arcade.challengeFriend}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* HUD Strip */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -572,7 +677,7 @@ export function CyberBreakerGame() {
                   <Sparkles className="mx-auto h-10 w-10 text-arcade-gold" />
                   <h2 className="font-display text-2xl font-bold text-white">{t.arcade.breaker.title}</h2>
                   <p className="text-xs sm:text-sm text-slate-300">{t.arcade.breaker.powerupsLegend}</p>
-                  <button type="button" onClick={startFresh} className="btn-lime w-full py-3 text-base">
+                  <button type="button" onClick={() => startFresh()} className="btn-lime w-full py-3 text-base">
                     <Play className="h-5 w-5" />
                     {t.arcade.breaker.startBtn}
                   </button>
@@ -609,7 +714,7 @@ export function CyberBreakerGame() {
                     {hud.score} pts · {t.arcade.breaker.level} {hud.level}
                   </p>
                   <div className="flex flex-col gap-2 sm:flex-row">
-                    <button type="button" onClick={startFresh} className="btn-primary flex-1 py-3">
+                    <button type="button" onClick={() => startFresh()} className="btn-primary flex-1 py-3">
                       <RotateCcw className="h-4 w-4" />
                       {t.app.playAgain}
                     </button>

@@ -1,3 +1,5 @@
+import { createSeededRng } from './dailySeed';
+
 export const WORLD_W = 800;
 export const WORLD_H = 560;
 export const BRICK_COLS = 10;
@@ -99,6 +101,8 @@ export interface BreakerState {
   shakeTimer: number;
   shakeIntensity: number;
   nextId: number;
+  /** Optional deterministic seed for Daily / Ghost Challenge runs. */
+  seed?: number;
 }
 
 export type BreakerEvent =
@@ -123,8 +127,14 @@ export const POWERUP_META: Record<PowerUpKind, { label: string; color: string }>
 };
 
 /** Generates a procedural brick layout for any level number (cycles 5 distinct designs). */
-export function buildLevelBricks(level: number, startId = 1): { bricks: Brick[]; nextId: number } {
-  const pattern = (level - 1) % 5;
+export function buildLevelBricks(
+  level: number,
+  startId = 1,
+  seed?: number
+): { bricks: Brick[]; nextId: number } {
+  const rng = seed !== undefined ? createSeededRng((seed + level * 7919) >>> 0) : null;
+  const patternOffset = seed !== undefined ? Math.abs(seed) % 5 : 0;
+  const pattern = (level - 1 + patternOffset) % 5;
   const rows = 6;
   const extraArmor = Math.min(2, Math.floor((level - 1) / 5));
   const bricks: Brick[] = [];
@@ -164,6 +174,11 @@ export function buildLevelBricks(level: number, startId = 1): { bricks: Brick[];
       }
 
       if (!spawn) continue;
+      if (rng && kind === 'normal') {
+        const roll = rng();
+        if (roll < 0.08) kind = 'plasma';
+        else if (roll > 0.9) kind = 'armor';
+      }
       const maxHp =
         kind === 'armor' ? 2 + extraArmor : kind === 'plasma' ? 1 : r <= 1 && level >= 3 ? 2 : 1;
 
@@ -208,9 +223,9 @@ export function createStuckBall(paddleX: number, id: number): Ball {
   };
 }
 
-export function createInitialBreakerState(level = 1): BreakerState {
+export function createInitialBreakerState(level = 1, seed?: number): BreakerState {
   const paddleX = WORLD_W / 2;
-  const { bricks, nextId } = buildLevelBricks(level, 1);
+  const { bricks, nextId } = buildLevelBricks(level, 1, seed);
   return {
     status: 'idle',
     level,
@@ -234,13 +249,14 @@ export function createInitialBreakerState(level = 1): BreakerState {
     shakeTimer: 0,
     shakeIntensity: 0,
     nextId: nextId + 1,
+    ...(seed !== undefined ? { seed } : {}),
   };
 }
 
 export function startNextLevel(state: BreakerState): BreakerState {
   const nextLevel = state.level + 1;
   const paddleX = WORLD_W / 2;
-  const { bricks, nextId } = buildLevelBricks(nextLevel, state.nextId);
+  const { bricks, nextId } = buildLevelBricks(nextLevel, state.nextId, state.seed);
   return {
     ...state,
     status: 'playing',

@@ -1,6 +1,8 @@
 import { CheckCircle2, Clock, Database, FastForward, Radio, XCircle } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
+import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicRoomState, PublicTriviaState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
@@ -43,18 +45,38 @@ export function TriviaView({
 }: TriviaViewProps) {
   const { t } = useI18n();
   const timeLeft = useCountdown(game.roundEndsAt, serverTimeOffsetMs);
+  const reducedMotion = useReducedMotion();
   const totalSeconds = Math.max(1, Math.round((game.roundDurationMs ?? 15_000) / 1000));
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostPlayerId === playerId;
   const isSpectator = Boolean(me?.isSpectator);
   const activeCount = room.players.filter((p) => !p.isSpectator).length;
   const lastSpokenKeyRef = useRef<string | null>(null);
+  const lastRevealCueRef = useRef<string | null>(null);
   const questionId = game.currentQuestion?.id ?? '';
   const questionText = game.currentQuestion?.question ?? '';
   const correctOptionText =
     game.stage === 'reveal' && game.correctIndex !== null && game.currentQuestion
       ? game.currentQuestion.options[game.correctIndex] ?? ''
       : '';
+
+  useHostCountdownTick(isHost, game.stage === 'question', timeLeft, `trivia:${game.round}`);
+
+  useEffect(() => {
+    if (!isHost || game.stage !== 'reveal') return;
+    const key = `trivia-reveal:${game.round}:${questionId}`;
+    if (lastRevealCueRef.current !== key) {
+      lastRevealCueRef.current = key;
+      soundManager.drumrollReveal(520);
+    }
+  }, [isHost, game.stage, game.round, questionId]);
+
+  useEffect(() => {
+    if (!isHost) return;
+    return () => {
+      soundManager.cancelShowCues();
+    };
+  }, [isHost]);
 
   useEffect(() => {
     if (!isTvHost) return;
@@ -119,8 +141,8 @@ export function TriviaView({
 
         <div
           className={`flex items-center gap-1.5 rounded-full border px-4 py-1.5 font-mono text-lg font-bold ${
-            timeLeft <= 5
-              ? 'border-arcade-coral bg-arcade-coral/20 text-arcade-coral'
+            game.stage === 'question' && timeLeft > 0 && timeLeft <= 5
+              ? `border-arcade-coral bg-arcade-coral/20 text-arcade-coral ${reducedMotion ? '' : 'tension-pulse'}`
               : 'border-arcade-blue/50 bg-arcade-blue/10 text-arcade-blue'
           }`}
         >
@@ -208,7 +230,10 @@ export function TriviaView({
         </p>
       )}
       {game.stage === 'reveal' && !isTvHost && !isSpectator && (
-        <div className="glass-panel p-4 text-center animate-popIn" aria-live="polite">
+        <div
+          className={`glass-panel p-4 text-center ${reducedMotion ? '' : 'animate-popIn'}`}
+          aria-live="polite"
+        >
           {game.myAnswer ? (
             game.myAnswer.optionIndex === game.correctIndex ? (
               <p className="font-display text-lg font-bold text-arcade-neon">

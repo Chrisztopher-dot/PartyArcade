@@ -1,8 +1,11 @@
 import { Award, Crown, RefreshCw, Shuffle, Trophy } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { ShareButton } from '../../components/ShareButton';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { Player } from '../../types';
 import { buildPodiumShareText } from '../../utils/shareText';
+import { soundManager } from '../../utils/soundManager';
 
 interface LeaderboardProps {
   players: Player[];
@@ -24,8 +27,27 @@ export function Leaderboard({
   onReturnToLobby,
 }: LeaderboardProps) {
   const { t } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const fanfarePlayedRef = useRef(false);
   const contestants = players.filter((p) => !p.isSpectator);
   const sorted = [...contestants].sort((a, b) => b.score - a.score);
+
+  useEffect(() => {
+    if (isPodium && isHost && !fanfarePlayedRef.current) {
+      fanfarePlayedRef.current = true;
+      soundManager.podiumFanfare();
+    }
+    if (!isPodium) {
+      fanfarePlayedRef.current = false;
+    }
+  }, [isPodium, isHost]);
+
+  useEffect(() => {
+    if (!isPodium || !isHost) return;
+    return () => {
+      soundManager.cancelShowCues();
+    };
+  }, [isPodium, isHost]);
 
   if (isPodium) {
     const top3 = sorted.slice(0, 3);
@@ -43,6 +65,8 @@ export function Leaderboard({
     pickTop((p) => p.stats.imposterWins, '🕵️', t.party.awardDetective);
     pickTop((p) => p.stats.drawWins, '🎨', t.party.awardArtist);
     pickTop((p) => p.stats.correctGuesses, '🎯', t.party.awardGuesser);
+    pickTop((p) => p.stats.bombWins ?? 0, '💣', t.party.awardBombSurvivor);
+    pickTop((p) => p.stats.bluffFools ?? 0, '🎭', t.party.awardBluffMaster);
 
     return (
       <div className="glass-panel p-6 text-center space-y-5" aria-live="polite">
@@ -54,7 +78,9 @@ export function Leaderboard({
         <div className="flex items-end justify-center gap-3 sm:gap-5">
           {top3.map((p, idx) => (
             <div key={p.id} className="flex w-24 flex-col items-center sm:w-28">
-              {idx === 0 && <Crown className="mb-1 h-6 w-6 text-arcade-gold animate-bounce" />}
+              {idx === 0 && (
+                <Crown className={`mb-1 h-6 w-6 text-arcade-gold ${reducedMotion ? '' : 'animate-bounce'}`} />
+              )}
               <span className="text-3xl sm:text-4xl">{p.avatar}</span>
               <p className="mt-1 w-full truncate text-sm font-bold text-white">{p.name}</p>
               <p className="font-mono text-xs font-bold text-arcade-blue">{p.score} pts</p>

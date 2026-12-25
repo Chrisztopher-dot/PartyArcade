@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
 import {
@@ -7,10 +8,13 @@ import {
 } from '../data/themePacks.js';
 import { logger } from '../logger.js';
 import { redisStore } from '../redisClient.js';
-import { sanitizeText } from '../schemas.js';
+import { sanitizeText, SharePackSchema } from '../schemas.js';
 import type { Language, TriviaQuestion } from '../types.js';
 
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
+const SHARED_PACK_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SHARED_PACK_PREFIX = 'sharedPack:';
+const SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CUSTOM_TRIVIA_PREFIX = 'room:customTrivia:';
 const CUSTOM_WORDS_PREFIX = 'room:customWords:';
 
@@ -279,4 +283,89 @@ export async function generateThemedPack(params: {
       availablePresets: listThemePackPresets(params.language),
     };
   }
+}
+
+export interface StoredSharedPack {
+  code: string;
+  title?: string;
+  language: Language;
+  kind: 'trivia' | 'imposter' | 'draw';
+  words?: string[];
+  questions?: TriviaQuestion[];
+  createdAt: number;
+  expiresInSeconds: number;
+}
+
+function generateShareCode(): string {
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += SHARE_CODE_ALPHABET[crypto.randomInt(0, SHARE_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+/** Saves a Zod-validated custom pack under a short CSPRNG share code in Redis with 7-day TTL. */
+export async function createSharedPack(input: z.infer<typeof SharePackSchema>): Promise<StoredSharedPack> {
+  let code = generateShareCode();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const exists = await redisStore.get(`${SHARED_PACK_PREFIX}${code}`);
+    if (!exists) break;
+    code = generateShareCode();
+  }
+
+  const questions: TriviaQuestion[] | undefined = input.questions?.map((q, idx) => ({
+    id: `shared-${code}-${idx}`,
+    category: q.category,
+    difficulty: q.difficulty,
+    question: q.question,
+    options: q.options,
+    correctIndex: q.correctIndex,
+    source: 'local',
+  }));
+
+  const stored: StoredSharedPack = {
+    code,
+    ...(input.title ? { title: input.title } : {}),
+    language: input.language,
+    kind: input.kind,
+    ...(input.words && input.words.length > 0 ? { words: input.words } : {}),
+    ...(questions && questions.length > 0 ? { questions } : {}),
+    createdAt: Date.now(),
+    expiresInSeconds: SHARED_PACK_TTL_SECONDS,
+  };
+
+  await redisStore.set(`${SHARED_PACK_PREFIX}${code}`, JSON.stringify(stored), SHARED_PACK_TTL_SECONDS);
+  return stored;
+}
+
+export async function getSharedPack(code: string): Promise<StoredSharedPack | null> {
+  const normalized = code.trim().toUpperCase();
+  const raw = await redisStore.get(`${SHARED_PACK_PREFIX}${normalized}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as StoredSharedPack;
+    const check = SharePackSchema.safeParse({
+      title: parsed.title,
+      language: parsed.language,
+      kind: parsed.kind,
+      words: parsed.words,
+      questions: parsed.questions,
+    });
+    if (!check.success) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function applySharedPackToRoom(code: string, roomCode: string): Promise<StoredSharedPack | null> {
+  const pack = await getSharedPack(code);
+  if (!pack) return null;
+  if (pack.questions && pack.questions.length > 0) {
+    await saveRoomCustomTrivia(roomCode, pack.questions);
+  }
+  if (pack.words && pack.words.length > 0 && pack.kind !== 'trivia') {
+    await saveRoomCustomWords(roomCode, pack.kind, pack.words);
+  }
+  return pack;
 }

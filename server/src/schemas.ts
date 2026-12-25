@@ -7,7 +7,7 @@ export function sanitizeText(input: string, maxLength: number): string {
 }
 
 export const LanguageSchema = z.enum(['sv', 'en']);
-export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4']);
+export const GameTypeSchema = z.enum(['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4', 'bomb', 'bluff']);
 export const TriviaDifficultySchema = z.enum(['easy', 'medium', 'hard', 'any']);
 export const TriviaCategorySchema = z.enum([
   'any',
@@ -77,6 +77,7 @@ export const UpdateSettingsSchema = z.object({
   drawRoundsPerPlayer: z.number().int().min(1).max(3).optional(),
   drawSeconds: z.number().int().min(30).max(120).optional(),
   likelyRounds: z.number().int().min(3).max(12).optional(),
+  bluffRounds: z.number().int().min(3).max(10).optional(),
   customWords: CustomWordsSchema.optional(),
 });
 
@@ -103,6 +104,27 @@ export const DuelTapSchema = z.object({
 export const C4MoveSchema = z.object({
   roomCode: RoomCodeSchema,
   col: z.number().int().min(0).max(6),
+});
+
+export const BombSubmitSchema = z.object({
+  roomCode: RoomCodeSchema,
+  word: z
+    .string()
+    .transform((s) => sanitizeText(s, 32))
+    .refine((s) => s.length >= 2 && s.length <= 28, 'Word must be between 2 and 28 characters'),
+});
+
+export const BluffSubmitSchema = z.object({
+  roomCode: RoomCodeSchema,
+  text: z
+    .string()
+    .transform((s) => sanitizeText(s, 48))
+    .refine((s) => s.length >= 1 && s.length <= 48, 'Bluff must be between 1 and 48 characters'),
+});
+
+export const BluffVoteSchema = z.object({
+  roomCode: RoomCodeSchema,
+  optionId: z.string().min(1).max(40),
 });
 
 export const RoomActionSchema = z.object({
@@ -178,6 +200,53 @@ export const PresetPackSchema = z.object({
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(12),
   roomCode: RoomCodeSchema.optional(),
+});
+
+export const ShareCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{6}$/, 'Share code must be 6 alphanumeric characters');
+
+export const SharedTriviaQuestionSchema = z.object({
+  category: z
+    .string()
+    .transform((s) => sanitizeText(s, 40) || 'general')
+    .default('general'),
+  difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
+  question: z
+    .string()
+    .transform((s) => sanitizeText(s, 240))
+    .refine((s) => s.length >= 4, 'Question too short'),
+  options: z
+    .array(
+      z
+        .string()
+        .transform((s) => sanitizeText(s, 100))
+        .refine((s) => s.length >= 1, 'Option cannot be empty')
+    )
+    .length(4),
+  correctIndex: z.number().int().min(0).max(3),
+});
+
+export const SharePackSchema = z
+  .object({
+    title: z
+      .string()
+      .transform((s) => sanitizeText(s, 60))
+      .optional(),
+    language: LanguageSchema.default('sv'),
+    kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
+    words: CustomWordsSchema.optional(),
+    questions: z.array(SharedTriviaQuestionSchema).max(20).optional(),
+  })
+  .refine(
+    (data) => (data.words && data.words.length > 0) || (data.questions && data.questions.length > 0),
+    'Pack must include at least one word or trivia question'
+  );
+
+export const ApplySharedPackSchema = z.object({
+  roomCode: RoomCodeSchema,
 });
 
 /** Open Trivia DB API validation schema */

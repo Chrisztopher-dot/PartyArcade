@@ -35,6 +35,7 @@ export interface RoomSettingsUpdate {
   drawRoundsPerPlayer?: number;
   drawSeconds?: number;
   likelyRounds?: number;
+  bluffRounds?: number;
   customWords?: string[];
 }
 
@@ -338,6 +339,39 @@ export function usePartySocket() {
     [emitAck, roomState]
   );
 
+  const submitBombWord = useCallback(
+    (word: string) => {
+      if (!roomState) return Promise.resolve({ ok: false, error: 'GENERIC' });
+      return emitAck<{ ok: boolean; error?: string; points?: number; word?: string }>('bomb:submit', {
+        roomCode: roomState.code,
+        word,
+      });
+    },
+    [emitAck, roomState]
+  );
+
+  const submitBluffText = useCallback(
+    (text: string) => {
+      if (!roomState) return Promise.resolve({ ok: false, error: 'GENERIC' });
+      return emitAck<{ ok: boolean; error?: string }>('bluff:submit', {
+        roomCode: roomState.code,
+        text,
+      });
+    },
+    [emitAck, roomState]
+  );
+
+  const submitBluffVote = useCallback(
+    (optionId: string) => {
+      if (!roomState) return Promise.resolve({ ok: false, error: 'GENERIC' });
+      return emitAck<{ ok: boolean; error?: string }>('bluff:vote', {
+        roomCode: roomState.code,
+        optionId,
+      });
+    },
+    [emitAck, roomState]
+  );
+
   const sendDrawStroke = useCallback(
     (stroke: DrawStroke) => {
       if (!roomState || !socketRef.current) return;
@@ -434,6 +468,9 @@ export function usePartySocket() {
     submitLikelyVote,
     submitDuelTap,
     submitC4Move,
+    submitBombWord,
+    submitBluffText,
+    submitBluffVote,
     sendDrawStroke,
     sendDrawPreview,
     sendDrawClear,

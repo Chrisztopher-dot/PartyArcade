@@ -7,6 +7,8 @@ import type {
   GameType,
   Language,
   Player,
+  PublicBluffState,
+  PublicBombState,
   PublicC4State,
   PublicDrawState,
   PublicDuelState,
@@ -271,7 +273,16 @@ class RoomManager {
       joinedAt: now,
       lastSeenAt: now,
       streak: 0,
-      stats: { fastAnswers: 0, imposterWins: 0, drawWins: 0, correctGuesses: 0 },
+      stats: {
+        fastAnswers: 0,
+        imposterWins: 0,
+        drawWins: 0,
+        correctGuesses: 0,
+        bombWins: 0,
+        bombWords: 0,
+        bluffFools: 0,
+        bluffTruths: 0,
+      },
     };
 
     const room: Room = {
@@ -293,6 +304,7 @@ class RoomManager {
         drawRoundsPerPlayer: 1,
         drawSeconds: 60,
         likelyRounds: 5,
+        bluffRounds: 5,
         customWords: [],
       },
       players: [hostPlayer],
@@ -351,7 +363,16 @@ class RoomManager {
       joinedAt: now,
       lastSeenAt: now,
       streak: 0,
-      stats: { fastAnswers: 0, imposterWins: 0, drawWins: 0, correctGuesses: 0 },
+      stats: {
+        fastAnswers: 0,
+        imposterWins: 0,
+        drawWins: 0,
+        correctGuesses: 0,
+        bombWins: 0,
+        bombWords: 0,
+        bluffFools: 0,
+        bluffTruths: 0,
+      },
     };
 
     room.players.push(player);
@@ -489,6 +510,7 @@ class RoomManager {
       drawRoundsPerPlayer: number;
       drawSeconds: number;
       likelyRounds: number;
+      bluffRounds: number;
       customWords: string[];
     }>
   ): Promise<Room | null> {
@@ -507,6 +529,7 @@ class RoomManager {
     if (updates.drawRoundsPerPlayer) room.settings.drawRoundsPerPlayer = updates.drawRoundsPerPlayer;
     if (updates.drawSeconds) room.settings.drawSeconds = updates.drawSeconds;
     if (updates.likelyRounds) room.settings.likelyRounds = updates.likelyRounds;
+    if (updates.bluffRounds) room.settings.bluffRounds = updates.bluffRounds;
     if (Array.isArray(updates.customWords)) room.settings.customWords = updates.customWords.slice(0, 60);
 
     await this.saveRoom(room);
@@ -525,6 +548,8 @@ class RoomManager {
       | PublicLikelyState
       | PublicDuelState
       | PublicC4State
+      | PublicBombState
+      | PublicBluffState
       | null = null;
 
     if (room.gameState) {
@@ -647,6 +672,63 @@ class RoomManager {
           winnerId: gs.winnerId,
           winLine: gs.winLine,
           isDraw: gs.isDraw,
+        };
+      } else if (room.gameState.type === 'bomb') {
+        const gs = room.gameState;
+        const total = Math.max(1, gs.fuseEndsAt - gs.fuseStartedAt);
+        const remaining = Math.max(0, gs.fuseEndsAt - Date.now());
+        const ratio = remaining / total;
+        const fuseHeat: 'calm' | 'warm' | 'hot' =
+          gs.stage === 'exploded' || ratio <= 0.3 ? 'hot' : ratio <= 0.62 ? 'warm' : 'calm';
+        publicGame = {
+          type: 'bomb',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          alivePlayerIds: gs.alivePlayerIds,
+          currentHolderId: gs.currentHolderId,
+          combo: gs.combo,
+          usedWords: gs.usedWords.slice(-14),
+          passCount: gs.passCount,
+          fuseHeat,
+          lastAcceptedAt: gs.lastAcceptedAt,
+          lastWord: gs.lastWord,
+          eliminatedPlayerId: gs.eliminatedPlayerId,
+          winnerId: gs.winnerId,
+          stageEndsAt: gs.stageEndsAt,
+        };
+      } else if (room.gameState.type === 'bluff') {
+        const gs = room.gameState;
+        const showReveal = gs.stage === 'reveal' || gs.stage === 'podium';
+        publicGame = {
+          type: 'bluff',
+          stage: gs.stage,
+          round: gs.round,
+          totalRounds: gs.totalRounds,
+          question: gs.currentQuestion,
+          submittedPlayerIds: Object.keys(gs.submissions),
+          mySubmission: gs.submissions[viewerPlayerId] ?? null,
+          options:
+            gs.stage === 'submit'
+              ? []
+              : gs.options.map((opt) => ({
+                  id: opt.id,
+                  text: opt.text,
+                  ...(showReveal
+                    ? {
+                        isTruth: opt.isTruth,
+                        authorIds: opt.authorIds,
+                        voterIds: Object.entries(gs.votes)
+                          .filter(([, oid]) => oid === opt.id)
+                          .map(([vid]) => vid),
+                      }
+                    : {}),
+                })),
+          votedPlayerIds: Object.keys(gs.votes),
+          myVoteOptionId: gs.votes[viewerPlayerId] ?? null,
+          truth: showReveal ? gs.truth : null,
+          roundPoints: showReveal ? gs.roundPoints : {},
+          endsAt: gs.endsAt,
         };
       }
     }

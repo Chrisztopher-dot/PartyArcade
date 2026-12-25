@@ -1,10 +1,13 @@
 import {
   Check,
   Copy,
+  Download,
   Eye,
+  Link2,
   LogOut,
   Monitor,
   Play,
+  Share2,
   Sparkles,
   UserX,
   Users,
@@ -25,12 +28,19 @@ import type {
   TriviaCategory,
   TriviaDifficulty,
 } from '../../types';
+import {
+  decodePackFromHash,
+  encodePackToHash,
+  isSixCharShareCode,
+} from '../../utils/packShare';
 import { soundManager } from '../../utils/soundManager';
 import { speechManager } from '../../utils/speechManager';
+import { BluffView } from './BluffView';
 import { ConnectFourPartyView } from './ConnectFourPartyView';
 import { DrawGuessView } from './DrawGuessView';
 import { ImposterView } from './ImposterView';
 import { MostLikelyView } from './MostLikelyView';
+import { OrdbombView } from './OrdbombView';
 import { ReactionDuelView } from './ReactionDuelView';
 import { TriviaView } from './TriviaView';
 
@@ -52,6 +62,9 @@ interface PartyLobbyProps {
   onLikelyVote: (targetId: string) => void;
   onDuelTap: (clientElapsedMs?: number) => void;
   onC4Move: (col: number) => void;
+  onBombSubmit: (word: string) => Promise<{ ok: boolean; error?: string; points?: number; word?: string }>;
+  onBluffSubmit: (text: string) => Promise<{ ok: boolean; error?: string }>;
+  onBluffVote: (optionId: string) => Promise<{ ok: boolean; error?: string }>;
   onSendStroke: (stroke: DrawStroke) => void;
   onSendPreview: (seg: DrawPreviewSegment) => void;
   onUndoStroke: () => void;
@@ -75,7 +88,7 @@ const CATEGORIES: TriviaCategory[] = [
   'culture',
 ];
 const DIFFICULTIES: TriviaDifficulty[] = ['any', 'easy', 'medium', 'hard'];
-const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', 'c4'];
+const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', 'bomb', 'bluff', 'c4'];
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
@@ -96,6 +109,10 @@ export function PartyLobby(props: PartyLobbyProps) {
   const [llmEnabled, setLlmEnabled] = useState<boolean | null>(null);
   const [presets, setPresets] = useState<ThemePresetMeta[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [shareCode, setShareCode] = useState<string | null>(null);
+  const [importDraft, setImportDraft] = useState('');
+  const [shareStatus, setShareStatus] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(() => speechManager.isEnabled());
   const [globalMuted, setGlobalMuted] = useState(() => soundManager.isMuted());
   const voiceSupported = speechManager.isSupported();
@@ -103,6 +120,25 @@ export function PartyLobby(props: PartyLobbyProps) {
   useEffect(() => {
     setCustomWordsDraft(room.settings.customWords?.join(', ') ?? '');
   }, [room.settings.customWords]);
+
+  // Auto-import `#pack=...` hash when a host opens a shared theme pack URL
+  useEffect(() => {
+    if (room.hostPlayerId !== playerId || !window.location.hash.includes('pack=')) return;
+    let active = true;
+    void decodePackFromHash(window.location.hash).then((pack) => {
+      if (!active || !pack || pack.words.length === 0) return;
+      setCustomWordsDraft(pack.words.join(', '));
+      props.onUpdateSettings({ customWords: pack.words });
+      setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
+      const url = new URL(window.location.href);
+      url.hash = '';
+      window.history.replaceState({}, '', url.pathname + url.search);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.hostPlayerId, playerId]);
 
   useEffect(() => {
     const unsubVoice = speechManager.subscribe(setVoiceEnabled);
@@ -175,6 +211,124 @@ export function PartyLobby(props: PartyLobbyProps) {
       .slice(0, 60);
     soundManager.click();
     props.onUpdateSettings({ customWords: words });
+  };
+
+  const getDraftWords = () =>
+    customWordsDraft
+      .split(/[,\n]+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 2)
+      .slice(0, 60);
+
+  const handleCreateShareCode = async () => {
+    const words = getDraftWords();
+    if (words.length === 0) {
+      setShareStatus({ text: t.party.packShareEmpty, tone: 'warn' });
+      return;
+    }
+    setShareBusy(true);
+    setShareStatus(null);
+    try {
+      const kind = room.selectedGame === 'imposter' ? 'imposter' : 'draw';
+      const res = await fetch(`${API_BASE}/api/packs/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: aiTopic.trim() || undefined,
+          language: room.settings.language,
+          kind,
+          words,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; code?: string };
+      if (!res.ok || !data.ok || !data.code) {
+        setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+        return;
+      }
+      setShareCode(data.code);
+      try {
+        await navigator.clipboard.writeText(data.code);
+      } catch {
+        // clipboard optional
+      }
+      setShareStatus({ text: `${t.party.packShareCodeCreated} ${data.code}`, tone: 'ok' });
+      soundManager.correct();
+    } catch {
+      setShareStatus({ text: t.party.errors.CONNECTION_ERROR, tone: 'warn' });
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleCopyPackHashLink = async () => {
+    const words = getDraftWords();
+    if (words.length === 0) {
+      setShareStatus({ text: t.party.packShareEmpty, tone: 'warn' });
+      return;
+    }
+    try {
+      const kind = room.selectedGame === 'imposter' ? 'imposter' : 'draw';
+      const hash = await encodePackToHash({
+        title: aiTopic.trim() || undefined,
+        language: room.settings.language,
+        kind,
+        words,
+      });
+      const url = `${window.location.origin}/${hash}`;
+      await navigator.clipboard.writeText(url);
+      setShareStatus({ text: t.party.packShareLinkCopied, tone: 'ok' });
+      soundManager.correct();
+    } catch {
+      setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+    }
+  };
+
+  const handleImportPack = async () => {
+    const raw = importDraft.trim();
+    if (!raw) return;
+    setShareBusy(true);
+    setShareStatus(null);
+    try {
+      if (raw.includes('pack=')) {
+        const decoded = await decodePackFromHash(raw);
+        if (!decoded || decoded.words.length === 0) {
+          setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+          return;
+        }
+        setCustomWordsDraft(decoded.words.join(', '));
+        props.onUpdateSettings({ customWords: decoded.words });
+        setImportDraft('');
+        setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
+        soundManager.correct();
+        return;
+      }
+      if (isSixCharShareCode(raw)) {
+        const code = raw.toUpperCase();
+        const res = await fetch(`${API_BASE}/api/packs/share/${code}/apply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomCode: room.code }),
+        });
+        const data = (await res.json()) as { ok?: boolean; pack?: { words?: string[] } };
+        if (!res.ok || !data.ok || !data.pack) {
+          setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+          return;
+        }
+        if (data.pack.words && data.pack.words.length > 0) {
+          setCustomWordsDraft(data.pack.words.join(', '));
+          props.onUpdateSettings({ customWords: data.pack.words });
+        }
+        setImportDraft('');
+        setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
+        soundManager.correct();
+        return;
+      }
+      setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+    } catch {
+      setShareStatus({ text: t.party.errors.CONNECTION_ERROR, tone: 'warn' });
+    } finally {
+      setShareBusy(false);
+    }
   };
 
   const handleToggleVoice = () => {
@@ -271,7 +425,11 @@ export function PartyLobby(props: PartyLobbyProps) {
 
   const canStart =
     ((room.selectedGame === 'trivia' || room.selectedGame === 'duel') && contestants.length >= 1) ||
-    ((room.selectedGame === 'draw' || room.selectedGame === 'likely' || room.selectedGame === 'c4') &&
+    ((room.selectedGame === 'draw' ||
+      room.selectedGame === 'likely' ||
+      room.selectedGame === 'c4' ||
+      room.selectedGame === 'bomb' ||
+      room.selectedGame === 'bluff') &&
       contestants.length >= 2) ||
     (room.selectedGame === 'imposter' && contestants.length >= 3);
 
@@ -284,9 +442,13 @@ export function PartyLobby(props: PartyLobbyProps) {
           ? t.party.minPlayersDraw
           : room.selectedGame === 'likely'
             ? t.party.minPlayersLikely
-            : room.selectedGame === 'c4'
-              ? t.party.minPlayersC4
-              : t.party.minPlayersImposter;
+            : room.selectedGame === 'bomb'
+              ? t.party.minPlayersBomb
+              : room.selectedGame === 'bluff'
+                ? t.party.minPlayersBluff
+                : room.selectedGame === 'c4'
+                  ? t.party.minPlayersC4
+                  : t.party.minPlayersImposter;
 
   const handleRematch = () => {
     soundManager.click();
@@ -297,7 +459,9 @@ export function PartyLobby(props: PartyLobbyProps) {
     const eligible = GAME_KEYS.filter((g) => {
       if (g === room.selectedGame) return false;
       if (g === 'imposter') return contestants.length >= 3;
-      if (g === 'draw' || g === 'likely' || g === 'c4') return contestants.length >= 2;
+      if (g === 'draw' || g === 'likely' || g === 'c4' || g === 'bomb' || g === 'bluff') {
+        return contestants.length >= 2;
+      }
       return contestants.length >= 1;
     });
     const next = eligible.length > 0 ? eligible[Math.floor(Math.random() * eligible.length)] : room.selectedGame;
@@ -312,6 +476,8 @@ export function PartyLobby(props: PartyLobbyProps) {
     draw: '🎨',
     likely: '👀',
     duel: '🏁',
+    bomb: '💣',
+    bluff: '🎭',
     c4: '🔵',
   };
 
@@ -476,6 +642,34 @@ export function PartyLobby(props: PartyLobbyProps) {
               game={room.gameState}
               playerId={playerId}
               onMove={props.onC4Move}
+              onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
+            />
+          )}
+          {room.gameState.type === 'bomb' && (
+            <OrdbombView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              onSubmitWord={props.onBombSubmit}
+              onSkipRound={props.onSkipRound}
+              onReturnToLobby={props.onReturnToLobby}
+              onRematch={handleRematch}
+              onRandomNext={handleRandomNext}
+            />
+          )}
+          {room.gameState.type === 'bluff' && (
+            <BluffView
+              room={room}
+              game={room.gameState}
+              playerId={playerId}
+              isTvHost={isTvHost}
+              serverTimeOffsetMs={serverTimeOffsetMs}
+              onSubmitBluff={props.onBluffSubmit}
+              onVote={props.onBluffVote}
+              onSkipRound={props.onSkipRound}
               onReturnToLobby={props.onReturnToLobby}
               onRematch={handleRematch}
               onRandomNext={handleRandomNext}
@@ -830,6 +1024,24 @@ export function PartyLobby(props: PartyLobbyProps) {
               </div>
             )}
 
+            {room.selectedGame === 'bluff' && (
+              <div className="rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
+                <label className="mb-1 block text-xs font-semibold text-slate-400">{t.party.rounds}</label>
+                <select
+                  disabled={!isHost}
+                  value={room.settings.bluffRounds ?? 5}
+                  onChange={(e) => props.onUpdateSettings({ bluffRounds: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-sm text-white sm:w-40"
+                >
+                  {[3, 5, 7, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Custom word pack + Optional AI Theme Pack */}
             {isHost && (room.selectedGame === 'draw' || room.selectedGame === 'imposter') && (
               <div className="rounded-2xl border border-arcade-border bg-arcade-card/40 p-4 space-y-2.5">
@@ -847,6 +1059,69 @@ export function PartyLobby(props: PartyLobbyProps) {
                   <button type="button" onClick={handleSaveCustomWords} className="btn-ghost py-2 text-xs">
                     {t.party.customWordsApply}
                   </button>
+                </div>
+
+                {/* Export / Import Shareable Custom Pack */}
+                <div className="border-t border-arcade-border/60 pt-2.5 space-y-2">
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <Share2 className="h-3.5 w-3.5 text-arcade-blue" />
+                    {t.party.packShareTitle}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={shareBusy}
+                      onClick={() => void handleCreateShareCode()}
+                      className="btn-ghost px-3 py-1.5 text-xs"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-arcade-blue" />
+                      {t.party.packShareCodeBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPackHashLink()}
+                      className="btn-ghost px-3 py-1.5 text-xs"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-arcade-neon" />
+                      {t.party.packShareLinkBtn}
+                    </button>
+                    {shareCode && (
+                      <span
+                        aria-label={t.party.packShareCodeLabel}
+                        className="inline-flex items-center rounded-lg border border-arcade-blue/40 bg-arcade-bg px-2.5 py-1 font-mono text-xs font-bold tracking-widest text-arcade-blue"
+                      >
+                        {shareCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={importDraft}
+                      onChange={(e) => setImportDraft(e.target.value)}
+                      placeholder={t.party.packShareImportPlaceholder}
+                      className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={shareBusy || importDraft.trim().length < 6}
+                      onClick={() => void handleImportPack()}
+                      className="btn-ghost px-3 py-1.5 text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5 text-arcade-purple" />
+                      {t.party.packShareImportBtn}
+                    </button>
+                  </div>
+                  {shareStatus && (
+                    <p
+                      aria-live="polite"
+                      className={`text-xs font-medium ${
+                        shareStatus.tone === 'ok' ? 'text-arcade-neon' : 'text-arcade-coral'
+                      }`}
+                    >
+                      {shareStatus.text}
+                    </p>
+                  )}
                 </div>
               </div>
             )}

@@ -27,6 +27,9 @@ const MemoryGame = lazy(() => import('./games/arcade/MemoryGame').then((m) => ({
 const ConnectFourGame = lazy(() =>
   import('./games/arcade/ConnectFourGame').then((m) => ({ default: m.ConnectFourGame }))
 );
+const OthelloGame = lazy(() =>
+  import('./games/arcade/OthelloGame').then((m) => ({ default: m.OthelloGame }))
+);
 const SnakeGame = lazy(() => import('./games/arcade/SnakeGame').then((m) => ({ default: m.SnakeGame })));
 const MinesweeperGame = lazy(() =>
   import('./games/arcade/MinesweeperGame').then((m) => ({ default: m.MinesweeperGame }))
@@ -50,6 +53,7 @@ const VALID_ARCADE_GAMES: ReadonlySet<string> = new Set([
   'wordle',
   'memory',
   'c4',
+  'othello',
   'snake',
   'mines',
 ]);
@@ -244,6 +248,9 @@ function PartyArcadeApp() {
               onLikelyVote={party.submitLikelyVote}
               onDuelTap={party.submitDuelTap}
               onC4Move={party.submitC4Move}
+              onBombSubmit={party.submitBombWord}
+              onBluffSubmit={party.submitBluffText}
+              onBluffVote={party.submitBluffVote}
               onSendStroke={party.sendDrawStroke}
               onSendPreview={party.sendDrawPreview}
               onUndoStroke={party.sendDrawUndo}
@@ -267,6 +274,8 @@ function PartyArcadeApp() {
             <MemoryGame />
           ) : view === 'c4' ? (
             <ConnectFourGame onPlayOnline={() => openHostModal('c4')} />
+          ) : view === 'othello' ? (
+            <OthelloGame />
           ) : view === 'snake' ? (
             <SnakeGame />
           ) : view === 'mines' ? (
@@ -468,6 +477,16 @@ function PartyArcadeApp() {
                         badgeClass: 'border-amber-400/50 bg-amber-400/15 text-amber-300',
                         accent: 'hover:border-amber-400/70',
                         glow: 'from-amber-400/12 via-transparent to-transparent',
+                      },
+                      {
+                        id: 'othello' as const,
+                        key: 'othello' as const,
+                        category: 'strategy' as const,
+                        icon: '⚫',
+                        badge: t.home.badgeWasm,
+                        badgeClass: 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300',
+                        accent: 'hover:border-emerald-400/70',
+                        glow: 'from-emerald-400/12 via-transparent to-transparent',
                       },
                       {
                         id: '2048' as const,

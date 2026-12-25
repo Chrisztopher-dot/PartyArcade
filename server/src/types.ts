@@ -1,5 +1,5 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4' | 'bomb' | 'bluff';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory =
@@ -32,6 +32,10 @@ export interface Player {
     imposterWins: number;
     drawWins: number;
     correctGuesses: number;
+    bombWins?: number;
+    bombWords?: number;
+    bluffFools?: number;
+    bluffTruths?: number;
   };
 }
 
@@ -154,13 +158,57 @@ export interface C4GameState {
   isDraw: boolean;
 }
 
+export interface BombGameState {
+  type: 'bomb';
+  stage: 'playing' | 'exploded' | 'podium';
+  round: number;
+  totalRounds: number;
+  alivePlayerIds: string[];
+  currentHolderId: string;
+  combo: string;
+  usedWords: string[];
+  passCount: number;
+  fuseStartedAt: number;
+  /** Secret server-only fuse expiration — NEVER sent to clients. */
+  fuseEndsAt: number;
+  lastAcceptedAt: number;
+  lastWord: { playerId: string; word: string; points: number; source: 'dict' | 'fallback' } | null;
+  eliminatedPlayerId: string | null;
+  winnerId: string | null;
+  stageEndsAt: number;
+}
+
+export interface BluffOption {
+  id: string;
+  text: string;
+  isTruth: boolean;
+  authorIds: string[];
+}
+
+export interface BluffGameState {
+  type: 'bluff';
+  stage: 'submit' | 'vote' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  prompts: Array<{ id: string; question: string; truth: string }>;
+  currentQuestion: string;
+  truth: string;
+  submissions: Record<string, string>; // playerId -> lie text
+  options: BluffOption[]; // populated on entering 'vote'
+  votes: Record<string, string>; // voterId -> optionId
+  roundPoints: Record<string, number>;
+  endsAt: number;
+}
+
 export type ActiveGameState =
   | TriviaGameState
   | ImposterGameState
   | DrawGameState
   | LikelyGameState
   | DuelGameState
-  | C4GameState;
+  | C4GameState
+  | BombGameState
+  | BluffGameState;
 
 export interface RoomSettings {
   language: Language;
@@ -176,6 +224,7 @@ export interface RoomSettings {
   drawRoundsPerPlayer: number;
   drawSeconds: number;
   likelyRounds: number;
+  bluffRounds?: number;
   customWords: string[];
 }
 
@@ -280,6 +329,49 @@ export interface PublicC4State {
   isDraw: boolean;
 }
 
+export interface PublicBombState {
+  type: 'bomb';
+  stage: 'playing' | 'exploded' | 'podium';
+  round: number;
+  totalRounds: number;
+  alivePlayerIds: string[];
+  currentHolderId: string;
+  combo: string;
+  usedWords: string[];
+  passCount: number;
+  /** Qualitative heat level so clients can accelerate ticks without leaking exact fuseEndsAt. */
+  fuseHeat: 'calm' | 'warm' | 'hot';
+  lastAcceptedAt: number;
+  lastWord: { playerId: string; word: string; points: number; source: 'dict' | 'fallback' } | null;
+  eliminatedPlayerId: string | null;
+  winnerId: string | null;
+  stageEndsAt: number;
+}
+
+export interface PublicBluffOption {
+  id: string;
+  text: string;
+  isTruth?: boolean;
+  authorIds?: string[];
+  voterIds?: string[];
+}
+
+export interface PublicBluffState {
+  type: 'bluff';
+  stage: 'submit' | 'vote' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  question: string;
+  submittedPlayerIds: string[];
+  mySubmission: string | null;
+  options: PublicBluffOption[];
+  votedPlayerIds: string[];
+  myVoteOptionId: string | null;
+  truth: string | null;
+  roundPoints: Record<string, number>;
+  endsAt: number;
+}
+
 export interface PublicRoomState {
   code: string;
   hostPlayerId: string;
@@ -295,6 +387,8 @@ export interface PublicRoomState {
     | PublicLikelyState
     | PublicDuelState
     | PublicC4State
+    | PublicBombState
+    | PublicBluffState
     | null;
   serverTime: number;
 }

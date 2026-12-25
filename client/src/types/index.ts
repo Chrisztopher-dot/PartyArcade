@@ -1,6 +1,6 @@
 export type Language = 'sv' | 'en';
-export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4';
-export type ArcadeGameType = 'breaker' | '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'snake' | 'mines';
+export type GameType = 'trivia' | 'imposter' | 'draw' | 'likely' | 'duel' | 'c4' | 'bomb' | 'bluff';
+export type ArcadeGameType = 'breaker' | '2048' | 'reflex' | 'wordle' | 'memory' | 'c4' | 'othello' | 'snake' | 'mines';
 export type RoomPhase = 'lobby' | 'playing' | 'results';
 export type TriviaDifficulty = 'easy' | 'medium' | 'hard' | 'any';
 export type TriviaCategory =
@@ -30,6 +30,10 @@ export interface Player {
     imposterWins: number;
     drawWins: number;
     correctGuesses: number;
+    bombWins?: number;
+    bombWords?: number;
+    bluffFools?: number;
+    bluffTruths?: number;
   };
 }
 
@@ -154,6 +158,48 @@ export interface PublicC4State {
   isDraw: boolean;
 }
 
+export interface PublicBombState {
+  type: 'bomb';
+  stage: 'playing' | 'exploded' | 'podium';
+  round: number;
+  totalRounds: number;
+  alivePlayerIds: string[];
+  currentHolderId: string;
+  combo: string;
+  usedWords: string[];
+  passCount: number;
+  fuseHeat: 'calm' | 'warm' | 'hot';
+  lastAcceptedAt: number;
+  lastWord: { playerId: string; word: string; points: number; source: 'dict' | 'fallback' } | null;
+  eliminatedPlayerId: string | null;
+  winnerId: string | null;
+  stageEndsAt: number;
+}
+
+export interface PublicBluffOption {
+  id: string;
+  text: string;
+  isTruth?: boolean;
+  authorIds?: string[];
+  voterIds?: string[];
+}
+
+export interface PublicBluffState {
+  type: 'bluff';
+  stage: 'submit' | 'vote' | 'reveal' | 'podium';
+  round: number;
+  totalRounds: number;
+  question: string;
+  submittedPlayerIds: string[];
+  mySubmission: string | null;
+  options: PublicBluffOption[];
+  votedPlayerIds: string[];
+  myVoteOptionId: string | null;
+  truth: string | null;
+  roundPoints: Record<string, number>;
+  endsAt: number;
+}
+
 export interface RoomSettings {
   language: Language;
   hostIsPlayer: boolean;
@@ -168,6 +214,7 @@ export interface RoomSettings {
   drawRoundsPerPlayer: number;
   drawSeconds: number;
   likelyRounds: number;
+  bluffRounds?: number;
   customWords: string[];
 }
 
@@ -186,6 +233,8 @@ export interface PublicRoomState {
     | PublicLikelyState
     | PublicDuelState
     | PublicC4State
+    | PublicBombState
+    | PublicBluffState
     | null;
   serverTime: number;
 }
