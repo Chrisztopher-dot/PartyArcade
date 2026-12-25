@@ -17,8 +17,8 @@ All notable releases and engineering milestones for **PartyArcade**.
   - Added explicit `application/wasm` MIME type and repeated security headers across static `location` blocks.
   - Generated PNG PWA icons (`icon-192.png`, `icon-512.png`) and iOS `apple-touch-icon`.
 - **UI/UX, Responsive & A11y Polish:**
-  - Synced Home **PartyBox** showcase to a balanced **4×2 grid** with all 8 games (adding **Ordbomb** and **Bluffa Rätt**).
-  - Switched **Pocket Arcade** to a balanced **3×3 grid** (9 games, zero orphan cards) and prevented tablet filter pill wrapping (`flex-nowrap whitespace-nowrap`).
+  - Synced Home **PartyBox** (4×2, 8 games) and **Pocket Arcade** (3×3, 9 games) as matching twin `glass-panel` showcases with ambient corner glows, `CheckCircle2` feature chips, single-row filter pills, and uniform compact neon game tiles (plus balanced mobile odd-last span).
+  - Refreshed `docs/screenshots/home-desktop.png` and verified clean `npm audit --audit-level=low` (**0 vulnerabilities**), `security:check`, and static risky-pattern scan.
   - Moved achievement toast to the bottom (`bg-slate-900`) so it never overlaps mobile/tablet titles.
   - Updated mobile `ReactionBar` to a symmetrical 4×2 grid.
   - Linked `htmlFor`/`id` in `HostRoomModal`, gated `artist` achievement unlock to active contestants, and added a 12 s timeout to socket `emitAck`.

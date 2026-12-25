@@ -153,7 +153,7 @@ terraform validate
 <details>
 <summary><strong>Recent Releases (v1.10 – v1.12)</strong></summary>
 
-- **v1.12:** Full QA audit & hardening — `Cache-Control: no-store` route ordering, `bomb`/`bluff` min-player guards, `verifyHostSession` auth on pack REST endpoints, Ordbomb survivor win fix + live `fuseHeat` timers, Nginx `'wasm-unsafe-eval'` CSP + non-immutable `sw.js`, PNG PWA icons, balanced 4×2 PartyBox & 3×3 Pocket Arcade home grids, bottom achievement toast, symmetrical mobile `ReactionBar`, load-test rejection separation, and 2 new E2E specs (**94** JS/TS, **7** Rust, **9** E2E).
+- **v1.12:** Full QA audit, security scan & hardening — `Cache-Control: no-store` route ordering, `bomb`/`bluff` min-player guards, `verifyHostSession` auth on pack REST endpoints, Ordbomb survivor win fix + live `fuseHeat` timers, Nginx `'wasm-unsafe-eval'` CSP + non-immutable `sw.js`, PNG PWA icons, matching twin-panel **PartyBox (4×2)** & **Pocket Arcade (3×3)** home showcase with feature chips & compact neon badges, bottom achievement toast, symmetrical mobile `ReactionBar`, load-test rejection separation, 2 new E2E specs (**94** JS/TS, **7** Rust, **9** E2E), updated `home-desktop.png`, and clean `npm audit` (**0 vulnerabilities** across all deps) + static security scan.
 - **v1.11:** Host-only Game Show audio pack, **Ordbomb**, **Bluffa Rätt**, shareable custom packs (URL hash + 6-char Redis codes), **Othello Rust/WASM AI** (32 KB combined engine), Ghost Mode `?challenge=` replays, load test script, and mid-round reconnect E2E tests.
 - **v1.10:** Symmetrical hub redesign with category filters and **Cyber Breaker** (60 FPS HiDPI Canvas, 5 levels, 5 power-ups).
 
