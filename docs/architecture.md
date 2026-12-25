@@ -47,18 +47,18 @@ sequenceDiagram
     participant Redis
 
     Client->>Server: room:join { roomCode, playerName }
-    Server->>Redis: Save player { id (UUID), score, connected: true }
-    Server-->>Client: ack { roomCode, playerId, state }
-    Client->>Session: Store roomCode & playerId
+    Server->>Redis: Save player { id (UUID), sessionToken, score, connected: true }
+    Server-->>Client: ack { roomCode, playerId, sessionToken, state }
+    Client->>Session: Store roomCode, playerId & sessionToken
 
     Note over Client,Server: Network drop or page reload
     Client->>Server: disconnect
     Server->>Redis: Set player.connected = false (keep seat & score)
 
     Client->>Server: Socket reconnects
-    Client->>Session: Read roomCode & playerId
-    Client->>Server: room:reconnect { roomCode, playerId }
-    Server->>Redis: Rebind socketId, set connected = true
+    Client->>Session: Read roomCode, playerId & sessionToken
+    Client->>Server: room:reconnect { roomCode, playerId, sessionToken }
+    Server->>Redis: Verify token (timingSafeEqual), rebind socketId & connected = true
     Server-->>Client: ack + full personalized room:state
 ```
 
@@ -77,7 +77,7 @@ To keep canvas drawing smooth across mismatched phone and TV aspect ratios:
 
 - **Normalized coordinates:** Every pointer point is normalized to `[0, 1]` relative to canvas width/height before transmission.
 - **Chunking & throttling:** Long strokes are chunked to stay below the Zod limit (`200` points per stroke) and throttled at `45 strokes / sec` per socket by `SocketRateLimiter`.
-- **Dual delivery:** New strokes are broadcast immediately via `socket.to(roomCode).emit('draw:stroke', stroke)` for minimal latency *and* appended to `room.gameState.strokes` (capped at 300 strokes) so reconnecting or late-joining spectators see the full drawing.
+- **Dual delivery:** New strokes are broadcast immediately via `socket.to(roomCode).emit('draw:stroke', stroke)` for minimal latency *and* appended atomically to a Redis list (`draw:strokes:<CODE>`, capped at 300 strokes) so reconnecting or late-joining spectators see the full drawing without read-modify-write races. Live segments stream via ephemeral `draw:preview` and `draw:undo` pops in O(1).
 - **Spoiler protection:** Correct guesses are stored with `text: "✓"` in the public feed so other players cannot read the answer.
 
 ## 6. Offline Pocket Arcade & Daily Seed

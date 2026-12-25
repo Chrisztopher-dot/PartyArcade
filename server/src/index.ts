@@ -106,6 +106,14 @@ const sharePackWriteLimiter = rateLimit({
   message: { ok: false, error: 'RATE_LIMITED' },
 });
 
+// Prevent intermediate proxy caching on dynamic API & health endpoints
+app.use((req, res, next) => {
+  if (req.path === '/health' || req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
+
 // ---------------- Health & Observability ----------------
 app.get('/health', async (_req, res) => {
   const redisStatus = redisStore.getStatus();
@@ -140,9 +148,13 @@ app.post('/api/packs/preset', apiLimiter, async (req, res) => {
     return;
   }
   if (parsed.data.roomCode) {
-    const room = await roomManager.getRoom(parsed.data.roomCode);
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+    const auth = await roomManager.verifyHostSession(
+      parsed.data.roomCode,
+      parsed.data.playerId,
+      parsed.data.sessionToken
+    );
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, error: auth.error });
       return;
     }
   }
@@ -161,9 +173,13 @@ app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
     return;
   }
   if (parsed.data.roomCode) {
-    const room = await roomManager.getRoom(parsed.data.roomCode);
-    if (!room) {
-      res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+    const auth = await roomManager.verifyHostSession(
+      parsed.data.roomCode,
+      parsed.data.playerId,
+      parsed.data.sessionToken
+    );
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, error: auth.error });
       return;
     }
   }
@@ -207,12 +223,16 @@ app.post('/api/packs/share/:code/apply', apiLimiter, async (req, res) => {
     res.status(400).json({ ok: false, error: 'INVALID_SHARE_CODE' });
     return;
   }
-  const room = await roomManager.getRoom(bodyParsed.data.roomCode);
-  if (!room) {
-    res.status(404).json({ ok: false, error: 'ROOM_NOT_FOUND' });
+  const auth = await roomManager.verifyHostSession(
+    bodyParsed.data.roomCode,
+    bodyParsed.data.playerId,
+    bodyParsed.data.sessionToken
+  );
+  if (!auth.ok) {
+    res.status(auth.status).json({ ok: false, error: auth.error });
     return;
   }
-  const pack = await applySharedPackToRoom(codeParsed.data, room.code);
+  const pack = await applySharedPackToRoom(codeParsed.data, bodyParsed.data.roomCode);
   if (!pack) {
     res.status(404).json({ ok: false, error: 'PACK_NOT_FOUND' });
     return;
@@ -258,14 +278,6 @@ app.get('/api/rooms/:code', apiLimiter, async (req, res) => {
     maxPlayers: room.settings.maxPlayers,
     willSpectate: room.phase !== 'lobby' || activePlayers >= room.settings.maxPlayers,
   });
-});
-
-// Prevent intermediate proxy caching on dynamic API & health endpoints
-app.use((req, res, next) => {
-  if (req.path === '/health' || req.path.startsWith('/api/')) {
-    res.setHeader('Cache-Control', 'no-store');
-  }
-  next();
 });
 
 app.use((_req, res) => {

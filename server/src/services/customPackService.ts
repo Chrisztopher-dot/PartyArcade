@@ -200,10 +200,11 @@ export async function generateThemedPack(params: {
       ? `Generate ${params.amount} fun multiple-choice trivia questions in ${langLabel} about "${normalizedTopic}". Format: {"questions":[{"category":"general","difficulty":"easy|medium|hard","question":"...","options":["...","...","...","..."],"correctIndex":0}]}`
       : `Generate ${params.amount} fun, ${params.kind === 'draw' ? 'visually drawable' : 'easy to give subtle clues about'} party words/phrases in ${langLabel} about "${normalizedTopic}". Format: {"words":["..."]}`;
 
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const { endpoint, model } = resolveLlmTarget(apiKey);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12_000);
+    timeout = setTimeout(() => controller.abort(), 12_000);
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -222,7 +223,6 @@ export async function generateThemedPack(params: {
         ],
       }),
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       throw new Error(`LLM HTTP ${res.status}`);
@@ -282,6 +282,8 @@ export async function generateThemedPack(params: {
       error: 'LLM_GENERATION_FAILED',
       availablePresets: listThemePackPresets(params.language),
     };
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 }
 

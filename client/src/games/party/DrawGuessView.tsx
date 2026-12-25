@@ -174,10 +174,10 @@ export function DrawGuessView({
   }, [game.round, game.strokes, repaintAll]);
 
   useEffect(() => {
-    if (game.stage === 'podium') {
+    if (game.stage === 'podium' && !isSpectator && !isTvHost) {
       unlockAchievement('artist');
     }
-  }, [game.stage]);
+  }, [game.stage, isSpectator, isTvHost]);
 
   useEffect(() => {
     const unsubStroke = subscribeStroke((stroke) => {

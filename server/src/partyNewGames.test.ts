@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeBluffAnswer } from './data/bluffPrompts.js';
 import { pickRandomCombo, validateBombWord } from './data/bombData.js';
 import { BluffSubmitSchema, BluffVoteSchema, BombSubmitSchema, GameTypeSchema } from './schemas.js';
+import { roomManager } from './roomManager.js';
 
 describe('Ordbomb validation & combos', () => {
   it('accepts dictionary words containing combo in SV and EN', () => {
@@ -55,5 +56,44 @@ describe('Bluffa Rätt normalization & schemas', () => {
     expect(BluffSubmitSchema.safeParse({ roomCode: 'ABCD', text: 'Falskt svar!' }).success).toBe(true);
     expect(BluffVoteSchema.safeParse({ roomCode: 'ABCD', optionId: 'truth' }).success).toBe(true);
     expect(BluffSubmitSchema.safeParse({ roomCode: 'ABCD', text: '' }).success).toBe(false);
+  });
+});
+
+describe('Host session authorization helper', () => {
+  it('allows only the room host with a matching sessionToken', async () => {
+    const { room, player: host } = await roomManager.createRoom({
+      socketId: 'sock-host',
+      playerName: 'Host',
+      avatar: '🎮',
+      language: 'sv',
+      hostIsPlayer: true,
+      selectedGame: 'draw',
+    });
+    const joinRes = await roomManager.joinRoom({
+      roomCode: room.code,
+      socketId: 'sock-guest',
+      playerName: 'Guest',
+      avatar: '👾',
+    });
+    expect('player' in joinRes).toBe(true);
+    const guest = (joinRes as { player: typeof host }).player;
+
+    expect(await roomManager.verifyHostSession('ZZZZ')).toEqual({ ok: false, status: 404, error: 'ROOM_NOT_FOUND' });
+    expect(await roomManager.verifyHostSession(room.code)).toEqual({ ok: false, status: 401, error: 'UNAUTHORIZED' });
+    expect(await roomManager.verifyHostSession(room.code, guest.id, guest.sessionToken)).toEqual({
+      ok: false,
+      status: 403,
+      error: 'FORBIDDEN',
+    });
+    expect(await roomManager.verifyHostSession(room.code, host.id, 'wrong-token-1234567890123')).toEqual({
+      ok: false,
+      status: 403,
+      error: 'FORBIDDEN',
+    });
+    expect(await roomManager.verifyHostSession(room.code, host.id, host.sessionToken)).toEqual({
+      ok: true,
+      status: 200,
+    });
+    await roomManager.deleteRoom(room.code);
   });
 });

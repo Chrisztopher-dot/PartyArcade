@@ -185,11 +185,11 @@ function PartyArcadeApp() {
         unlockedCount={unlocked.length}
       />
 
-      {/* Achievement toast — positioned below header so it never covers mobile controls or keyboard */}
+      {/* Achievement toast — positioned at bottom so it never covers headers, hero copy, or mobile game titles */}
       {badgeToast && (
         <div
           aria-live="polite"
-          className="pointer-events-none fixed left-1/2 top-[68px] z-50 w-[calc(100%-2rem)] max-w-xs -translate-x-1/2 glass-panel border-arcade-gold/60 bg-arcade-surface/95 px-4 py-2.5 shadow-2xl animate-popIn sm:left-auto sm:right-5 sm:top-20 sm:translate-x-0"
+          className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xs -translate-x-1/2 rounded-2xl border border-arcade-gold/60 bg-slate-900 px-4 py-2.5 shadow-2xl animate-popIn sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
         >
           <div className="flex items-center gap-3">
             <span className="text-2xl">
@@ -363,8 +363,8 @@ function PartyArcadeApp() {
                   </div>
                 </div>
 
-                {/* Clickable 6-card PartyBox game strip (6x1 desktop, 3x2 tablet, 2x3 mobile) */}
-                <div className="relative mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                {/* Clickable 8-card PartyBox game strip (4x2 desktop/tablet, 2x4 mobile) */}
+                <div className="relative mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {(
                     [
                       { key: 'trivia', game: 'trivia', emoji: '⚡', accent: 'hover:border-arcade-blue/70' },
@@ -372,6 +372,8 @@ function PartyArcadeApp() {
                       { key: 'draw', game: 'draw', emoji: '🎨', accent: 'hover:border-arcade-coral/70' },
                       { key: 'likely', game: 'likely', emoji: '👀', accent: 'hover:border-arcade-gold/70' },
                       { key: 'duel', game: 'duel', emoji: '🏁', accent: 'hover:border-arcade-neon/70' },
+                      { key: 'bomb', game: 'bomb', emoji: '💣', accent: 'hover:border-arcade-coral/70' },
+                      { key: 'bluff', game: 'bluff', emoji: '🎭', accent: 'hover:border-arcade-purple/70' },
                       { key: 'c4Online', game: 'c4', emoji: '🔵', accent: 'hover:border-sky-400/70' },
                     ] as const
                   ).map((item) => (
@@ -394,7 +396,7 @@ function PartyArcadeApp() {
                 </div>
               </motion.section>
 
-              {/* Pocket Arcade — Balanced 4x2 Showcase Grid */}
+              {/* Pocket Arcade — Balanced 3x3 Showcase Grid */}
               <motion.section
                 data-testid="pocket-arcade-section"
                 initial={{ opacity: 0, y: 16 }}
@@ -402,7 +404,7 @@ function PartyArcadeApp() {
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className="space-y-4"
               >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between px-1">
+                <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between px-1">
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-arcade-neon/15 text-arcade-neon shadow-glowLime">
                       <Gamepad2 className="h-5 w-5" />
@@ -423,7 +425,7 @@ function PartyArcadeApp() {
 
                   {/* Clean category filter pills */}
                   <div
-                    className="flex flex-wrap items-center gap-1 rounded-xl border border-arcade-border bg-arcade-surface/85 p-1 self-start sm:self-auto"
+                    className="flex flex-nowrap items-center gap-1 overflow-x-auto max-w-full shrink-0 rounded-xl border border-arcade-border bg-arcade-surface/85 p-1 self-start md:self-auto"
                     role="group"
                     aria-label={t.home.arcadeTitle}
                   >
@@ -443,7 +445,7 @@ function PartyArcadeApp() {
                           soundManager.click();
                           setArcadeFilter(f.id);
                         }}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                        className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
                           arcadeFilter === f.id
                             ? 'bg-arcade-neon text-slate-950'
                             : 'text-slate-300 hover:text-white'
@@ -455,7 +457,7 @@ function PartyArcadeApp() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {(
                     [
                       {

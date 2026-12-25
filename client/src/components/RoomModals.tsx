@@ -79,10 +79,11 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
           </button>
         </div>
 
-        <label className="mb-1.5 block text-sm font-semibold text-slate-200">
+        <label htmlFor="host-player-name" className="mb-1.5 block text-sm font-semibold text-slate-200">
           {t.home.hostModal.nameLabel}
         </label>
         <input
+          id="host-player-name"
           type="text"
           maxLength={18}
           autoFocus

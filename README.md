@@ -128,10 +128,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check  # Secret scan, VITE_* leak guard, key/state file check
 npm run lint            # ESLint (client, server, e2e)
 npm run typecheck       # TypeScript strict typecheck
-npm test                # Vitest 5 unit tests (93 tests)
+npm test                # Vitest 5 unit tests (94 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml  # Rust AI tests (7 tests)
 npm run build           # Production build (server + client PWA + code-split chunks)
-npm run test:e2e        # Playwright E2E (sync, mid-round reconnect & mobile/tablet/desktop QA)
+npm run test:e2e        # Playwright E2E (sync, Ordbomb/Bluffa Rätt, reconnect & responsive QA — 9 tests)
 node scripts/load-test.mjs --url http://localhost:3001 --rooms 50 --players 8  # Stress test (50×8)
 ```
 
@@ -178,6 +178,11 @@ terraform validate
   - **Phase 4 (Rust/WASM Othello / Reversi):** Extended `wasm-engine/src/lib.rs` with zero-dependency **Othello AI** (Negamax + Alpha-Beta Pruning, positional/mobility/parity weights, corner ordering), recompiled `party_engine.wasm` (**32 KB**), added `othelloWorker.ts`, `othelloEngine.ts` (TS fallback), and `OthelloGame.tsx` (colorblind-safe markers, local 2P, move hints).
   - **Phase 5 (Ghost Mode / Daily Challenge Replays):** Added `challengeReplay.ts` (prototype-pollution guarded) with best Daily run saving and `?challenge=` friend-share links for **2048** and **Cyber Breaker** (with deterministic seeded brick layouts).
   - **Phase 6 (Load Testing, Reconnect E2E & A11y QA):** Added standalone `scripts/load-test.mjs` (50×8 rooms stress test), `tests/e2e/reconnect.spec.ts` (mid-round drop/reload `sessionToken` recovery for *Draw & Guess* and *Reaction Duel*), and expanded `responsive-qa.spec.ts` with Othello, `Escape`-key modal dismissal, and focus checks. Expanded test suite to **93 JS/TS unit tests**, **7 Rust unit tests**, and **7 Playwright E2E tests** with zero new dependencies.
+- **v1.12 — Full QA Audit, Security & Production Hardening:**
+  - **Server & Security Fixes:** Fixed `Cache-Control: no-store` middleware ordering so every `/health` and `/api/*` response is non-cached; added server-side `NEED_2_PLAYERS` enforcement for `bomb` and `bluff` in `room:startGame`; added constant-time `verifyHostSession` (`playerId` + `sessionToken`) authentication to all `roomCode`-mutating pack REST endpoints (`POST /api/packs/preset`, `/api/packs/generate`, `/api/packs/share/:code/apply`); fixed Ordbomb so the last surviving player wins when an opponent leaves/is kicked; added qualitative server-driven `bombHeatTimers` (`calm → warm → hot`) without exposing exact fuse timestamps; fixed Reaction Duel all-false-start handling and `ROUND_CLOSED` ack; ensured `clearTimeout` runs in `finally` inside `customPackService.ts`.
+  - **Nginx, CSP & PWA Fixes:** Added `'wasm-unsafe-eval'` to CSP (`script-src`) so Rust/WASM AI runs in production Docker/Nginx (and Web Workers); excluded `sw.js`, `registerSW.js`, and `workbox-*.js` from 30-day immutable caching so PWA updates roll out immediately; added explicit `application/wasm` MIME type and repeated security headers in static `location` blocks; generated PNG PWA icons (`icon-192.png`, `icon-512.png`) and iOS `apple-touch-icon`.
+  - **UI/UX, Responsive & A11y Polish:** Synced Home PartyBox showcase to a balanced **4×2 grid** with all 8 games (adding **Ordbomb** and **Bluffa Rätt**); changed Pocket Arcade to a balanced **3×3 grid** (9 games, zero orphan cards); fixed tablet filter pill wrapping (`flex-nowrap whitespace-nowrap`); moved achievement toast to the bottom (`bg-slate-900`) so it never overlaps mobile/tablet titles; switched mobile ReactionBar to a symmetrical 4×2 grid; linked `htmlFor`/`id` in `HostRoomModal`; gated `artist` badge unlock to active players; added 12 s timeout to socket `emitAck`.
+  - **Tests & Docs Sync:** Updated `scripts/load-test.mjs` to separate expected gameplay rejections from errors (`0` real errors verified across 20×4 rooms), added unit test for `verifyHostSession`, added `tests/e2e/new-games.spec.ts` (**Ordbomb** + **Bluffa Rätt**), and synced `README.md`, `SECURITY.md`, `docs/api.md`, and `docs/architecture.md`. Expanded suite to **94 JS/TS unit tests**, **7 Rust unit tests**, and **9 Playwright E2E tests**.
 
 ---
 

@@ -183,6 +183,11 @@ export const TriviaQuerySchema = z.object({
   difficulty: TriviaDifficultySchema.default('any'),
 });
 
+export const HostAuthFields = {
+  playerId: z.string().uuid().optional(),
+  sessionToken: z.string().min(20).max(128).optional(),
+};
+
 export const GeneratePackSchema = z.object({
   topic: z
     .string()
@@ -192,6 +197,7 @@ export const GeneratePackSchema = z.object({
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(10),
   roomCode: RoomCodeSchema.optional(),
+  ...HostAuthFields,
 });
 
 export const PresetPackSchema = z.object({
@@ -200,6 +206,7 @@ export const PresetPackSchema = z.object({
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(12),
   roomCode: RoomCodeSchema.optional(),
+  ...HostAuthFields,
 });
 
 export const ShareCodeSchema = z
@@ -247,6 +254,7 @@ export const SharePackSchema = z
 
 export const ApplySharedPackSchema = z.object({
   roomCode: RoomCodeSchema,
+  ...HostAuthFields,
 });
 
 /** Open Trivia DB API validation schema */

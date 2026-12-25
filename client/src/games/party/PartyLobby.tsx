@@ -92,6 +92,16 @@ const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', '
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+function readSessionAuth(): { playerId?: string; sessionToken?: string } {
+  try {
+    const pid = sessionStorage.getItem('partyarcade:playerId') ?? undefined;
+    const token = sessionStorage.getItem('partyarcade:sessionToken') ?? undefined;
+    return pid && token ? { playerId: pid, sessionToken: token } : {};
+  } catch {
+    return {};
+  }
+}
+
 interface ThemePresetMeta {
   id: string;
   emoji: string;
@@ -307,7 +317,7 @@ export function PartyLobby(props: PartyLobbyProps) {
         const res = await fetch(`${API_BASE}/api/packs/share/${code}/apply`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomCode: room.code }),
+          body: JSON.stringify({ roomCode: room.code, ...readSessionAuth() }),
         });
         const data = (await res.json()) as { ok?: boolean; pack?: { words?: string[] } };
         if (!res.ok || !data.ok || !data.pack) {
@@ -354,6 +364,7 @@ export function PartyLobby(props: PartyLobbyProps) {
           kind,
           amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
           roomCode: room.code,
+          ...readSessionAuth(),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; words?: string[]; topic?: string };
@@ -391,6 +402,7 @@ export function PartyLobby(props: PartyLobbyProps) {
           kind,
           amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
           roomCode: room.code,
+          ...readSessionAuth(),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; words?: string[] };

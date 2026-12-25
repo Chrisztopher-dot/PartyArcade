@@ -179,7 +179,18 @@ export function usePartySocket() {
         resolve({ ok: false, error: 'CONNECTION_ERROR' } as T);
         return;
       }
-      socket.emit(event, payload, (response: T) => resolve(response));
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: 'CONNECTION_ERROR' } as T);
+      }, 12_000);
+      socket.emit(event, payload, (response: T) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(response);
+      });
     });
   }, []);
 

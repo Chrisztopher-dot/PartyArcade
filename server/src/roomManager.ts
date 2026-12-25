@@ -384,6 +384,21 @@ class RoomManager {
     return { room, player };
   }
 
+  async verifyHostSession(roomCode: string, playerId?: string, sessionToken?: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const room = await this.getRoom(roomCode);
+    if (!room) {
+      return { ok: false, status: 404, error: 'ROOM_NOT_FOUND' };
+    }
+    if (!playerId || !sessionToken) {
+      return { ok: false, status: 401, error: 'UNAUTHORIZED' };
+    }
+    const actor = room.players.find((p) => p.id === playerId);
+    if (!actor || actor.id !== room.hostPlayerId || !actor.sessionToken || !timingSafeEqualToken(sessionToken, actor.sessionToken)) {
+      return { ok: false, status: 403, error: 'FORBIDDEN' };
+    }
+    return { ok: true, status: 200 };
+  }
+
   async reconnectPlayer(
     roomCode: string,
     playerId: string,

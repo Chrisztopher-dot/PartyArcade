@@ -101,6 +101,7 @@ function startNewBombFuse(gs: BombGameState, nextHolderId: string, lang: 'sv' | 
 
 async function explodeBomb(io: Server, roomCode: string): Promise<void> {
   clearRoomTimer(roomCode);
+  clearBombHeatTimers(roomCode);
   const room = await roomManager.getRoom(roomCode);
   if (!room || !room.gameState || room.gameState.type !== 'bomb') return;
   const gs = room.gameState;
@@ -170,6 +171,7 @@ async function advanceBomb(io: Server, roomCode: string): Promise<void> {
     startNewBombFuse(gs, firstHolder, room.settings.language);
     await roomManager.saveRoom(room);
     await emitRoomState(io, room);
+    scheduleBombHeatUpdates(io, roomCode, gs.fuseStartedAt, gs.fuseEndsAt);
     scheduleRoomTimer(roomCode, gs.fuseEndsAt - Date.now(), () => explodeBomb(io, roomCode));
     return;
   }
@@ -179,6 +181,7 @@ async function advanceBomb(io: Server, roomCode: string): Promise<void> {
   startNewBombFuse(gs, holder, room.settings.language);
   await roomManager.saveRoom(room);
   await emitRoomState(io, room);
+  scheduleBombHeatUpdates(io, roomCode, gs.fuseStartedAt, gs.fuseEndsAt);
   scheduleRoomTimer(roomCode, gs.fuseEndsAt - Date.now(), () => explodeBomb(io, roomCode));
 }
 
@@ -309,6 +312,7 @@ interface SocketMeta {
 
 const roomTimers = new Map<string, NodeJS.Timeout>();
 const drawHintTimers = new Map<string, NodeJS.Timeout[]>();
+const bombHeatTimers = new Map<string, NodeJS.Timeout[]>();
 const hostMigrationTimers = new Map<string, NodeJS.Timeout>();
 
 function clearRoomTimer(roomCode: string): void {
@@ -325,6 +329,39 @@ function clearDrawHintTimers(roomCode: string): void {
     for (const t of list) clearTimeout(t);
     drawHintTimers.delete(roomCode);
   }
+}
+
+function clearBombHeatTimers(roomCode: string): void {
+  const list = bombHeatTimers.get(roomCode);
+  if (list) {
+    for (const t of list) clearTimeout(t);
+    bombHeatTimers.delete(roomCode);
+  }
+}
+
+/**
+ * Emit qualitative bomb fuseHeat updates ('warm' / 'hot') without ever exposing
+ * exact explosion timestamps to clients.
+ */
+function scheduleBombHeatUpdates(io: Server, roomCode: string, fuseStartedAt: number, fuseEndsAt: number): void {
+  clearBombHeatTimers(roomCode);
+  const now = Date.now();
+  const total = Math.max(1, fuseEndsAt - fuseStartedAt);
+  const thresholds = [fuseStartedAt + Math.round(total * 0.38), fuseStartedAt + Math.round(total * 0.7)];
+  const timers: NodeJS.Timeout[] = [];
+  for (const targetAt of thresholds) {
+    const delay = targetAt - now;
+    if (delay <= 80 || targetAt >= fuseEndsAt - 150) continue;
+    const t = setTimeout(() => {
+      void (async () => {
+        const room = await roomManager.getRoom(roomCode);
+        if (!room || !room.gameState || room.gameState.type !== 'bomb' || room.gameState.stage !== 'playing') return;
+        await emitRoomState(io, room);
+      })().catch((err) => logger.error({ roomCode, err }, 'Bomb heat timer failed'));
+    }, delay);
+    timers.push(t);
+  }
+  bombHeatTimers.set(roomCode, timers);
 }
 
 function clearHostMigrationTimer(roomCode: string): void {
@@ -718,7 +755,24 @@ async function maybeAdvanceAfterRemoval(io: Server, roomCode: string, removedPla
   } else if (gs.type === 'bomb' && gs.stage === 'playing') {
     gs.alivePlayerIds = gs.alivePlayerIds.filter((id) => id !== removedPlayerId);
     if (gs.alivePlayerIds.length <= 1) {
-      await explodeBomb(io, roomCode);
+      // Award the round to the last surviving player instead of blowing them up
+      clearRoomTimer(roomCode);
+      clearBombHeatTimers(roomCode);
+      const winnerId = gs.alivePlayerIds[0] ?? null;
+      gs.eliminatedPlayerId = removedPlayerId;
+      gs.winnerId = winnerId;
+      gs.stage = 'exploded';
+      if (winnerId) {
+        const winner = room.players.find((p) => p.id === winnerId);
+        if (winner) {
+          winner.score += 400;
+          winner.stats.bombWins = (winner.stats.bombWins ?? 0) + 1;
+        }
+      }
+      gs.stageEndsAt = Date.now() + BOMB_ROUND_END_MS;
+      await roomManager.saveRoom(room);
+      await emitRoomState(io, room);
+      scheduleRoomTimer(roomCode, BOMB_ROUND_END_MS, () => advanceBomb(io, roomCode));
     } else if (gs.currentHolderId === removedPlayerId) {
       gs.currentHolderId = gs.alivePlayerIds[0];
       await roomManager.saveRoom(room);
@@ -888,6 +942,7 @@ export function registerSocketHandlers(io: Server): void {
 
       clearRoomTimer(room.code);
       clearDrawHintTimers(room.code);
+      clearBombHeatTimers(room.code);
       await roomManager.clearDrawStrokes(room.code);
       room.phase = 'lobby';
       room.gameState = null;
@@ -914,12 +969,16 @@ export function registerSocketHandlers(io: Server): void {
 
       if ((game === 'trivia' || game === 'duel') && contestants.length < 1) return fail(ack, 'NEED_MORE_PLAYERS');
       if (game === 'imposter' && contestants.length < 3) return fail(ack, 'NEED_3_PLAYERS');
-      if ((game === 'draw' || game === 'likely' || game === 'c4') && contestants.length < 2) {
+      if (
+        (game === 'draw' || game === 'likely' || game === 'c4' || game === 'bomb' || game === 'bluff') &&
+        contestants.length < 2
+      ) {
         return fail(ack, 'NEED_2_PLAYERS');
       }
 
       clearRoomTimer(room.code);
       clearDrawHintTimers(room.code);
+      clearBombHeatTimers(room.code);
       await roomManager.clearDrawStrokes(room.code);
 
       room.selectedGame = game;
@@ -1132,6 +1191,7 @@ export function registerSocketHandlers(io: Server): void {
         room.gameState = gs;
         await roomManager.saveRoom(room);
         await emitRoomState(io, room);
+        scheduleBombHeatUpdates(io, room.code, gs.fuseStartedAt, gs.fuseEndsAt);
         scheduleRoomTimer(room.code, fuseMs, () => explodeBomb(io, room.code));
         logger.info({ roomCode: room.code, game, players: aliveIds.length }, 'Ordbomb started');
       } else if (game === 'bluff') {
@@ -1220,6 +1280,7 @@ export function registerSocketHandlers(io: Server): void {
 
       await roomManager.saveRoom(room);
       await emitRoomState(io, room);
+      scheduleBombHeatUpdates(io, room.code, gs.fuseStartedAt, gs.fuseEndsAt);
       scheduleRoomTimer(room.code, nextRemaining, () => explodeBomb(io, room.code));
       if (typeof ack === 'function') ack({ ok: true, points, word: check.word });
     });
@@ -1347,8 +1408,19 @@ export function registerSocketHandlers(io: Server): void {
 
       if (gs.stage === 'wait') {
         gs.results[player.id] = { falseStart: true, points: 0 };
-        await roomManager.saveRoom(room);
-        await emitRoomState(io, room);
+        const connected = getActiveContestants(room).filter((p) => p.connected);
+        if (connected.length > 0 && connected.every((p) => gs.results[p.id])) {
+          clearRoomTimer(room.code);
+          gs.stage = 'reveal';
+          gs.endsAt = Date.now() + DUEL_REVEAL_MS;
+          gs.roundDurationMs = DUEL_REVEAL_MS;
+          await roomManager.saveRoom(room);
+          await emitRoomState(io, room);
+          scheduleRoomTimer(room.code, DUEL_REVEAL_MS, () => advanceDuel(io, room.code));
+        } else {
+          await roomManager.saveRoom(room);
+          await emitRoomState(io, room);
+        }
         if (typeof ack === 'function') ack({ ok: true, falseStart: true });
         return;
       }
@@ -1369,7 +1441,10 @@ export function registerSocketHandlers(io: Server): void {
           await finishDuelRound(io, room.code);
         }
         if (typeof ack === 'function') ack({ ok: true, ms, points });
+        return;
       }
+
+      return fail(ack, 'ROUND_CLOSED');
     });
 
     // ---------------- MOST LIKELY TO ----------------
@@ -1738,6 +1813,7 @@ export function registerSocketHandlers(io: Server): void {
       if (deleted) {
         clearRoomTimer(roomCode);
         clearDrawHintTimers(roomCode);
+        clearBombHeatTimers(roomCode);
         clearHostMigrationTimer(roomCode);
       } else if (room) {
         await emitRoomState(io, room);

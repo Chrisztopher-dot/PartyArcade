@@ -60,7 +60,7 @@ function connectSocket(url) {
   });
 }
 
-function emitAck(socket, event, payload, stats, bucket) {
+function emitAck(socket, event, payload, stats, bucket, expectedErrors = []) {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const timer = setTimeout(() => {
@@ -74,7 +74,11 @@ function emitAck(socket, event, payload, stats, bucket) {
       const elapsed = performance.now() - t0;
       bucket.push(elapsed);
       if (!res || res.ok === false) {
-        stats.errors += 1;
+        if (res && expectedErrors.includes(res.error)) {
+          stats.expectedRejects += 1;
+        } else {
+          stats.errors += 1;
+        }
       } else {
         stats.ok += 1;
       }
@@ -92,6 +96,7 @@ async function run() {
 
   const stats = {
     ok: 0,
+    expectedRejects: 0,
     errors: 0,
     timeouts: 0,
     connectErrors: 0,
@@ -205,7 +210,14 @@ async function run() {
         for (const member of room.members) {
           if (Math.random() < 0.25) {
             stats.duelTaps += 1;
-            void emitAck(member.socket, 'duel:tap', { roomCode: room.roomCode }, stats, duelLat);
+            void emitAck(
+              member.socket,
+              'duel:tap',
+              { roomCode: room.roomCode },
+              stats,
+              duelLat,
+              ['ALREADY_ANSWERED', 'ROUND_CLOSED', 'RATE_LIMITED']
+            );
           }
         }
       }, 600);
@@ -230,6 +242,7 @@ async function run() {
         roomsActive: rooms.length,
         socketsConnected: activeSockets.length,
         okAcks: stats.ok,
+        expectedRejects: stats.expectedRejects,
         errors: stats.errors,
         timeouts: stats.timeouts,
         connectErrors: stats.connectErrors,
