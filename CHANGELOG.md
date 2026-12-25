@@ -2,6 +2,19 @@
 
 All notable releases and engineering milestones for **PartyArcade**.
 
+## v1.13 — English Default, Full SV/EN Localization Audit & Word List Cleanup
+- **English as Default:**
+  - Switched default language to `'en'` in `LanguageContext.tsx` (respects explicit user choice in `localStorage`), `client/index.html` (`lang="en"`), server Zod schemas (`CreateRoomSchema`, `GeneratePackSchema`, `PresetPackSchema`, `SharePackSchema`), and `/api/packs/presets`.
+- **Full SV/EN Localization Audit:**
+  - Translated English PartyBox game titles (`Ordbomb` → **Word Bomb**, `Bluffa Rätt` → **Bluff It**).
+  - Localized `shareText.ts` (Word Puzzle, 2048, Memory, Podium) with `uiLang`, `ErrorBoundary.tsx` (reads saved language even after a React crash), `RoomModals.tsx` TV Screen fallback, points/votes units across `Leaderboard`, `ImposterView`, and `CyberBreakerGame`, and technical/ARIA labels across all Arcade and PartyBox games.
+- **Language-Switch Bug Fix:**
+  - Added `clearRoomCustomPacks` in `customPackService.ts` and cleared `customWords`, `room:customTrivia:*`, and `room:customWords:*` when the host switches `room.settings.language` (unless explicit new `customWords` are passed in the same update).
+- **Word List Cleanup & Tests:**
+  - Removed dead truncated Swedish Wordle array and fixed misspelled/sliced entries (`GLÖMA` → `VÄRME`, `FIEST` → `FLINT`, `KNIGH` → `KNACK`) in `wordleWords.ts`.
+  - Fixed `'Filmcamera'` → `'Filmkamera'` in `themePacks.ts`.
+  - Updated `roomAndSchemas.test.ts`, `tests/e2e/new-games.spec.ts`, and `tests/e2e/responsive-qa.spec.ts` to match EN defaults and localized labels.
+
 ## v1.12 — Full QA Audit, Security & Production Hardening
 - **Server & Security Fixes:**
   - Fixed `Cache-Control: no-store` middleware ordering in `server/src/index.ts` so every `/health` and `/api/*` response is non-cached.
