@@ -47,11 +47,11 @@ resource "aws_security_group" "alb_sg" {
   }
 
   egress {
-    description = "Forward to app tier"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description     = "Forward HTTP traffic to app tier"
+    from_port       = 80
+    to_port         = 80
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_sg.id]
   }
 }
 
