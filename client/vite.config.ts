@@ -75,11 +75,13 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
-          motion: ['framer-motion'],
-          realtime: ['socket.io-client', 'qrcode.react'],
-          icons: ['lucide-react'],
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom)[\\/]/ },
+            { name: 'motion', test: /node_modules[\\/]framer-motion[\\/]/ },
+            { name: 'realtime', test: /node_modules[\\/](socket\.io-client|qrcode\.react)[\\/]/ },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/ },
+          ],
         },
       },
     },

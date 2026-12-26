@@ -192,8 +192,11 @@ class RedisStore {
     if (this.isRedisConnected() && this.client) {
       try {
         const out: string[] = [];
-        for await (const key of this.client.scanIterator({ MATCH: pattern, COUNT: 100 })) {
-          out.push(key);
+        for await (const keys of this.client.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+          for (const key of keys) {
+            out.push(key);
+            if (out.length >= maxKeys) break;
+          }
           if (out.length >= maxKeys) break;
         }
         return out;
