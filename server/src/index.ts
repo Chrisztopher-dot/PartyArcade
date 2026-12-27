@@ -13,12 +13,12 @@ import { redisStore } from './redisClient.js';
 import { roomManager } from './roomManager.js';
 import {
   ApplySharedPackSchema,
+  CreateSharePackRequestSchema,
   GeneratePackSchema,
   LanguageSchema,
   PresetPackSchema,
   RoomCodeSchema,
   ShareCodeSchema,
-  SharePackSchema,
   TriviaQuerySchema,
 } from './schemas.js';
 import { getContentStatus } from './services/contentPackService.js';
@@ -31,14 +31,14 @@ import {
 } from './services/customPackService.js';
 import { captureServerException, initServerSentry } from './services/sentry.js';
 import { fetchTriviaQuestions } from './services/triviaService.js';
-import { registerSocketHandlers } from './socketHandlers/index.js';
+import { clearAllTimers, registerSocketHandlers } from './socketHandlers/index.js';
 
 const { isProd, port: PORT, corsOrigins: CORS_ORIGINS } = config;
 initServerSentry();
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', config.trustProxyHops);
 
 app.use(
   helmet({
@@ -53,11 +53,13 @@ app.use(
     hsts: isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
   })
 );
+const allowAllOrigins = !isProd && CORS_ORIGINS.includes('*');
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow same-origin / healthchecks and explicitly configured origins only
-      if (!origin || CORS_ORIGINS.includes(origin)) {
+      // Allow same-origin / healthchecks, dev wildcard, and explicitly configured origins only
+      if (!origin || allowAllOrigins || CORS_ORIGINS.includes(origin)) {
         callback(null, true);
       } else {
         callback(null, false);
@@ -65,17 +67,44 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Player-Id'],
   })
 );
 app.use(express.json({ limit: '64kb' }));
 app.use(
   pinoHttp({
     logger,
+    serializers: {
+      req(req: http.IncomingMessage) {
+        const rawUrl = req.url ?? '';
+        const safeUrl = rawUrl
+          .replace(/(\/api\/rooms\/)[A-Za-z0-9]{4}\b/gi, '$1[ROOM]')
+          .replace(/(\/api\/packs\/share\/)[A-Za-z0-9]{6}\b/gi, '$1[CODE]');
+        return { method: req.method, url: safeUrl };
+      },
+    },
     autoLogging: {
       ignore: (req: http.IncomingMessage) => req.url === '/health',
     },
   })
 );
+
+function extractHostAuth(
+  req: express.Request,
+  body: { playerId?: string; sessionToken?: string }
+): { playerId?: string; sessionToken?: string } {
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : undefined;
+  const headerPlayerId =
+    typeof req.headers['x-player-id'] === 'string' ? req.headers['x-player-id'].trim() : undefined;
+  return {
+    playerId: headerPlayerId || body.playerId,
+    sessionToken: bearerToken || body.sessionToken,
+  };
+}
 
 const apiLimiter = rateLimit({
   windowMs: 60_000,
@@ -144,14 +173,19 @@ app.get('/api/packs/presets', apiLimiter, (req, res) => {
 app.post('/api/packs/preset', apiLimiter, async (req, res) => {
   const parsed = PresetPackSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ ok: false, error: 'Invalid preset request', details: parsed.error.issues });
+    res.status(400).json({
+      ok: false,
+      error: 'Invalid preset request',
+      ...(isProd ? {} : { details: parsed.error.issues }),
+    });
     return;
   }
   if (parsed.data.roomCode) {
+    const authCreds = extractHostAuth(req, parsed.data);
     const auth = await roomManager.verifyHostSession(
       parsed.data.roomCode,
-      parsed.data.playerId,
-      parsed.data.sessionToken
+      authCreds.playerId,
+      authCreds.sessionToken
     );
     if (!auth.ok) {
       res.status(auth.status).json({ ok: false, error: auth.error });
@@ -169,23 +203,33 @@ app.post('/api/packs/preset', apiLimiter, async (req, res) => {
 app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
   const parsed = GeneratePackSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ ok: false, error: 'Invalid pack request', details: parsed.error.issues });
+    res.status(400).json({
+      ok: false,
+      error: 'Invalid pack request',
+      ...(isProd ? {} : { details: parsed.error.issues }),
+    });
     return;
   }
-  if (parsed.data.roomCode) {
-    const auth = await roomManager.verifyHostSession(
-      parsed.data.roomCode,
-      parsed.data.playerId,
-      parsed.data.sessionToken
-    );
-    if (!auth.ok) {
-      res.status(auth.status).json({ ok: false, error: auth.error });
-      return;
-    }
+  const authCreds = extractHostAuth(req, parsed.data);
+  const auth = await roomManager.verifyHostSession(
+    parsed.data.roomCode,
+    authCreds.playerId,
+    authCreds.sessionToken
+  );
+  if (!auth.ok) {
+    res.status(auth.status).json({ ok: false, error: auth.error });
+    return;
   }
   const result = await generateThemedPack(parsed.data);
   if (!result.ok) {
-    const status = result.error === 'LLM_NOT_CONFIGURED' ? 503 : 502;
+    const status =
+      result.error === 'LLM_NOT_CONFIGURED'
+        ? 503
+        : result.error === 'RATE_LIMITED'
+          ? 429
+          : result.error === 'INVALID_TOPIC'
+            ? 400
+            : 502;
     res.status(status).json(result);
     return;
   }
@@ -193,9 +237,23 @@ app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
 });
 
 app.post('/api/packs/share', sharePackWriteLimiter, async (req, res) => {
-  const parsed = SharePackSchema.safeParse(req.body);
+  const parsed = CreateSharePackRequestSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ ok: false, error: 'INVALID_PACK', details: parsed.error.issues });
+    res.status(400).json({
+      ok: false,
+      error: 'INVALID_PACK',
+      ...(isProd ? {} : { details: parsed.error.issues }),
+    });
+    return;
+  }
+  const authCreds = extractHostAuth(req, parsed.data);
+  const auth = await roomManager.verifyHostSession(
+    parsed.data.roomCode,
+    authCreds.playerId,
+    authCreds.sessionToken
+  );
+  if (!auth.ok) {
+    res.status(auth.status).json({ ok: false, error: auth.error });
     return;
   }
   const stored = await createSharedPack(parsed.data);
@@ -218,15 +276,24 @@ app.get('/api/packs/share/:code', apiLimiter, async (req, res) => {
 
 app.post('/api/packs/share/:code/apply', apiLimiter, async (req, res) => {
   const codeParsed = ShareCodeSchema.safeParse(req.params.code);
-  const bodyParsed = ApplySharedPackSchema.safeParse(req.body);
-  if (!codeParsed.success || !bodyParsed.success) {
+  if (!codeParsed.success) {
     res.status(400).json({ ok: false, error: 'INVALID_SHARE_CODE' });
     return;
   }
+  const bodyParsed = ApplySharedPackSchema.safeParse(req.body);
+  if (!bodyParsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: 'INVALID_PAYLOAD',
+      ...(isProd ? {} : { details: bodyParsed.error.issues }),
+    });
+    return;
+  }
+  const authCreds = extractHostAuth(req, bodyParsed.data);
   const auth = await roomManager.verifyHostSession(
     bodyParsed.data.roomCode,
-    bodyParsed.data.playerId,
-    bodyParsed.data.sessionToken
+    authCreds.playerId,
+    authCreds.sessionToken
   );
   if (!auth.ok) {
     res.status(auth.status).json({ ok: false, error: auth.error });
@@ -243,7 +310,10 @@ app.post('/api/packs/share/:code/apply', apiLimiter, async (req, res) => {
 app.get('/api/trivia', apiLimiter, async (req, res) => {
   const parsed = TriviaQuerySchema.safeParse(req.query);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid query parameters', details: parsed.error.issues });
+    res.status(400).json({
+      error: 'Invalid query parameters',
+      ...(isProd ? {} : { details: parsed.error.issues }),
+    });
     return;
   }
   const { lang, amount, category, difficulty } = parsed.data;
@@ -284,12 +354,30 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Global error handler — never leak stack traces or internal errors to clients
-app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  logger.error({ errName: err.name, errMsg: isProd ? 'internal_error' : err.message }, 'Unhandled Express error');
-  void captureServerException(err, { source: 'express', method: req.method, path: req.path });
-  res.status(500).json({ error: 'Internal server error' });
-});
+// Global error handler — preserve 4xx client errors (malformed JSON, oversized payload) and never leak stacks
+app.use(
+  (
+    err: Error & { status?: number; statusCode?: number; type?: string },
+    req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const status = err.statusCode ?? err.status;
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      const code =
+        status === 413
+          ? 'PAYLOAD_TOO_LARGE'
+          : err.type === 'entity.parse.failed'
+            ? 'INVALID_JSON'
+            : 'BAD_REQUEST';
+      res.status(status).json({ ok: false, error: code });
+      return;
+    }
+    logger.error({ errName: err.name, errMsg: isProd ? 'internal_error' : err.message }, 'Unhandled Express error');
+    void captureServerException(err, { source: 'express', method: req.method, path: req.path });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+);
 
 // ---------------- Bootstrap ----------------
 async function start(): Promise<void> {
@@ -298,8 +386,17 @@ async function start(): Promise<void> {
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: {
-      origin: CORS_ORIGINS,
+      origin: allowAllOrigins ? true : CORS_ORIGINS,
       credentials: true,
+    },
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      if (!origin || allowAllOrigins || CORS_ORIGINS.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      logger.warn({ origin }, 'Blocked disallowed Socket.io WebSocket origin');
+      callback('Origin not allowed', false);
     },
     maxHttpBufferSize: 100_000, // 100 KB hard cap to mitigate payload DoS
     pingInterval: 20_000,
@@ -323,15 +420,19 @@ async function start(): Promise<void> {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info({ signal }, 'Graceful shutdown initiated');
-    io.close();
-    server.close(async () => {
+    clearAllTimers();
+    const forceTimer = setTimeout(() => process.exit(1), 5000);
+    forceTimer.unref();
+    io.close(async () => {
       await redisStore.close();
       logger.info('Shutdown complete');
       process.exit(0);
     });
-    setTimeout(() => process.exit(1), 5000).unref();
   };
 
   process.on('SIGTERM', () => void shutdown('SIGTERM'));

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { useI18n } from '../../i18n/LanguageContext';
+import { getTranslation, useI18n } from '../../i18n/LanguageContext';
 import type { PublicRoomState, PublicTriviaState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
 import { speechManager } from '../../utils/speechManager';
@@ -90,10 +90,11 @@ export function TriviaView({
       const key = `r:${game.round}:${questionId}`;
       if (lastSpokenKeyRef.current !== key) {
         lastSpokenKeyRef.current = key;
-        speechManager.speak(`${t.party.trivia.correctAnswerSpeech} ${correctOptionText}`, room.settings.language);
+        const roomT = getTranslation(room.settings.language);
+        speechManager.speak(`${roomT.party.trivia.correctAnswerSpeech} ${correctOptionText}`, room.settings.language);
       }
     }
-  }, [isTvHost, game.stage, game.round, questionId, questionText, correctOptionText, room.settings.language, t.party.trivia.correctAnswerSpeech]);
+  }, [isTvHost, game.stage, game.round, questionId, questionText, correctOptionText, room.settings.language]);
 
   useEffect(() => {
     if (!isTvHost) return;

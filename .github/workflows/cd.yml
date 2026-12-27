@@ -26,6 +26,7 @@ jobs:
   deploy:
     name: Deploy via AWS SSM (Keyless OIDC)
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'prod' }}
     if: vars.EC2_INSTANCE_ID != ''
 
     steps:

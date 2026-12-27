@@ -17,51 +17,57 @@ interface WorkerRequest {
 }
 
 let cachedExports: OthelloWasmExports | null = null;
-let loadAttempted = false;
+let loadingPromise: Promise<OthelloWasmExports | null> | null = null;
 
 async function ensureWasm(): Promise<OthelloWasmExports | null> {
   if (cachedExports) return cachedExports;
-  if (loadAttempted) return null;
-  loadAttempted = true;
-  try {
-    const res = await fetch('/wasm/party_engine.wasm');
-    if (!res.ok) return null;
-    const bytes = await res.arrayBuffer();
-    const { instance } = await WebAssembly.instantiate(bytes);
-    const exports = instance.exports as unknown as OthelloWasmExports;
-    if (typeof exports.othello_best_move !== 'function') return null;
-    cachedExports = exports;
-    return cachedExports;
-  } catch {
-    return null;
-  }
+  if (loadingPromise) return loadingPromise;
+  loadingPromise = (async () => {
+    try {
+      const res = await fetch('/wasm/party_engine.wasm');
+      if (!res.ok) return null;
+      const bytes = await res.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes);
+      const exports = instance.exports as unknown as OthelloWasmExports;
+      if (typeof exports.othello_best_move !== 'function') return null;
+      cachedExports = exports;
+      return cachedExports;
+    } catch {
+      return null;
+    }
+  })();
+  return loadingPromise;
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { id, board, depth, aiPlayer } = event.data;
-  const start = performance.now();
-  const wasm = await ensureWasm();
+  try {
+    const start = performance.now();
+    const wasm = await ensureWasm();
 
-  if (!wasm) {
-    self.postMessage({ id, ok: false });
-    return;
-  }
+    if (!wasm) {
+      self.postMessage({ id, ok: false });
+      return;
+    }
 
-  wasm.othello_reset_board();
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      if (board[r][c] !== 0) {
-        wasm.othello_set_cell(r, c, board[r][c]);
+    wasm.othello_reset_board();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (board[r][c] !== 0) {
+          wasm.othello_set_cell(r, c, board[r][c]);
+        }
       }
     }
+    const encoded = wasm.othello_best_move(depth, aiPlayer);
+    const nodes = wasm.othello_get_last_nodes();
+    self.postMessage({
+      id,
+      ok: true,
+      move: encoded,
+      nodes,
+      timeMs: Math.round((performance.now() - start) * 10) / 10,
+    });
+  } catch {
+    self.postMessage({ id, ok: false });
   }
-  const encoded = wasm.othello_best_move(depth, aiPlayer);
-  const nodes = wasm.othello_get_last_nodes();
-  self.postMessage({
-    id,
-    ok: true,
-    move: encoded,
-    nodes,
-    timeMs: Math.round((performance.now() - start) * 10) / 10,
-  });
 };

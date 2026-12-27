@@ -35,31 +35,67 @@ function base64UrlToBytes(b64: string): Uint8Array {
   return out;
 }
 
+const MAX_DECOMPRESSED_BYTES = 24_000;
+
 async function compressRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
   try {
     const cs = new CompressionStream('deflate-raw');
     const writer = cs.writable.getWriter();
-    await writer.write(bytes as BufferSource);
-    await writer.close();
-    const res = new Response(cs.readable);
-    const buf = await res.arrayBuffer();
+    const writePromise = (async () => {
+      await writer.write(bytes as BufferSource);
+      await writer.close();
+    })();
+    const readPromise = new Response(cs.readable).arrayBuffer();
+    const [, buf] = await Promise.all([writePromise, readPromise]);
     return new Uint8Array(buf);
   } catch {
     return null;
   }
 }
 
-async function decompressRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
+async function decompressRaw(bytes: Uint8Array, maxBytes = MAX_DECOMPRESSED_BYTES): Promise<Uint8Array | null> {
   if (typeof DecompressionStream === 'undefined') return null;
   try {
     const ds = new DecompressionStream('deflate-raw');
     const writer = ds.writable.getWriter();
-    await writer.write(bytes as BufferSource);
-    await writer.close();
-    const res = new Response(ds.readable);
-    const buf = await res.arrayBuffer();
-    return new Uint8Array(buf);
+    const reader = ds.readable.getReader();
+
+    const writePromise = (async () => {
+      try {
+        await writer.write(bytes as BufferSource);
+        await writer.close();
+      } catch {
+        // Reader may abort early if payload exceeds maxBytes
+      }
+    })();
+
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let exceeded = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          exceeded = true;
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+      }
+    }
+    await writePromise;
+    if (exceeded) return null;
+
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return out;
   } catch {
     return null;
   }

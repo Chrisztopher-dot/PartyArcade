@@ -23,6 +23,7 @@ import {
   type GhostRun,
 } from '../../utils/challengeReplay';
 import { getTodayKey, hashSeed } from '../../utils/dailySeed';
+import { copyText } from '../../utils/clipboard';
 import { soundManager } from '../../utils/soundManager';
 import { readJson, writeJson } from '../../utils/storage';
 
@@ -150,9 +151,11 @@ export function CyberBreakerGame() {
     else if (events.includes('paddleHit')) soundManager.pop();
   }, []);
 
-  const startFresh = useCallback((forceDaily?: boolean) => {
+  const startFresh = useCallback((forceDaily?: boolean, overrideSeedKey?: string) => {
     const isDaily = forceDaily ?? dailyModeRef.current;
-    const key = isDaily ? seedKeyRef.current || getTodayKey() : getTodayKey();
+    const key = overrideSeedKey ?? (isDaily ? seedKeyRef.current || getTodayKey() : getTodayKey());
+    dailyModeRef.current = isDaily;
+    seedKeyRef.current = key;
     setDailyMode(isDaily);
     setSeedKey(key);
     const next = createInitialBreakerState(1, isDaily ? hashSeed(`breaker:${key}`) : undefined);
@@ -175,13 +178,11 @@ export function CyberBreakerGame() {
       meta: { level: Math.max(hud.level, dailyGhost?.meta.level ?? 1), maxCombo: hud.maxCombo },
       savedAt: Date.now(),
     });
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyText(url);
+    if (ok) {
       setChallengeCopied(true);
       soundManager.correct();
       window.setTimeout(() => setChallengeCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -220,17 +221,22 @@ export function CyberBreakerGame() {
     }
   }, [advanceLevel, startFresh, syncHud, togglePause]);
 
-  // Keyboard controls
+  // Keyboard controls (never hijack buttons, links, inputs, or open dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const isControlFocused = tag === 'BUTTON' || tag === 'A';
+
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
         keysRef.current.left = true;
       } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
         keysRef.current.right = true;
-      } else if (e.key === ' ' || e.key === 'Enter') {
+      } else if ((e.key === ' ' || e.key === 'Enter') && !isControlFocused) {
         e.preventDefault();
         handleLaunchOrAction();
-      } else if (e.key === 'p' || e.key === 'P') {
+      } else if ((e.key === 'p' || e.key === 'P') && !isControlFocused) {
         togglePause();
       }
     };
@@ -241,11 +247,17 @@ export function CyberBreakerGame() {
         keysRef.current.right = false;
       }
     };
+    const onBlur = () => {
+      keysRef.current.left = false;
+      keysRef.current.right = false;
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [handleLaunchOrAction, togglePause]);
 
@@ -279,7 +291,7 @@ export function CyberBreakerGame() {
       if (events.length > 0) {
         handleEvents(events, s.combo);
         syncHud(s);
-      } else {
+      } else if (s.status === 'playing') {
         hudTimer += dt;
         if (hudTimer >= 0.12) {
           hudTimer = 0;
@@ -552,16 +564,15 @@ export function CyberBreakerGame() {
             type="button"
             onClick={() => {
               const nextDaily = !dailyMode;
+              const today = getTodayKey();
               if (nextDaily) {
-                const today = getTodayKey();
-                setSeedKey(today);
                 const g = getDailyGhost('breaker', today);
                 setDailyGhost(g);
                 setGhostTarget(g ? g.score : null);
               } else {
                 setGhostTarget(null);
               }
-              startFresh(nextDaily);
+              startFresh(nextDaily, today);
             }}
             className={`btn-ghost px-3 py-2 text-xs ${dailyMode ? 'border-arcade-neon/60 text-arcade-neon' : ''}`}
           >

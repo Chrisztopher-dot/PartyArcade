@@ -613,11 +613,29 @@ export const ENGLISH_TRIVIA_BANK: BankQuestion[] = [
 // Clean up question en-36 wording
 ENGLISH_TRIVIA_BANK[35].question = 'How many squares are on a standard chessboard?';
 
+function shuffleQuestionOptions(q: Omit<TriviaQuestion, 'source'>): TriviaQuestion {
+  const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+  }
+  return {
+    id: q.id,
+    category: q.category,
+    difficulty: q.difficulty,
+    question: q.question,
+    options: indexed.map((item) => item.text),
+    correctIndex: indexed.findIndex((item) => item.isCorrect),
+    source: 'local',
+  };
+}
+
 export function getLocalQuestions(
   language: Language,
   amount: number,
   category: TriviaCategory = 'any',
-  difficulty: 'easy' | 'medium' | 'hard' | 'any' = 'any'
+  difficulty: 'easy' | 'medium' | 'hard' | 'any' = 'any',
+  broaden = true
 ): TriviaQuestion[] {
   const bank = language === 'sv' ? SWEDISH_TRIVIA_BANK : ENGLISH_TRIVIA_BANK;
 
@@ -627,23 +645,25 @@ export function getLocalQuestions(
     return catOk && diffOk;
   });
 
-  // Broaden if not enough exact matches
-  if (filtered.length < amount) {
-    const byCat = bank.filter((q) => category === 'any' || q.category === category);
-    const seen = new Set(filtered.map((q) => q.id));
-    for (const q of byCat) {
-      if (!seen.has(q.id)) {
-        filtered.push(q);
-        seen.add(q.id);
+  if (broaden) {
+    // Broaden if not enough exact matches
+    if (filtered.length < amount) {
+      const byCat = bank.filter((q) => category === 'any' || q.category === category);
+      const seen = new Set(filtered.map((q) => q.id));
+      for (const q of byCat) {
+        if (!seen.has(q.id)) {
+          filtered.push(q);
+          seen.add(q.id);
+        }
       }
     }
-  }
-  if (filtered.length < amount) {
-    const seen = new Set(filtered.map((q) => q.id));
-    for (const q of bank) {
-      if (!seen.has(q.id)) {
-        filtered.push(q);
-        seen.add(q.id);
+    if (filtered.length < amount) {
+      const seen = new Set(filtered.map((q) => q.id));
+      for (const q of bank) {
+        if (!seen.has(q.id)) {
+          filtered.push(q);
+          seen.add(q.id);
+        }
       }
     }
   }
@@ -655,13 +675,5 @@ export function getLocalQuestions(
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
 
-  return shuffled.slice(0, amount).map((q) => ({
-    id: q.id,
-    category: q.category,
-    difficulty: q.difficulty,
-    question: q.question,
-    options: [...q.options],
-    correctIndex: q.correctIndex,
-    source: 'local' as const,
-  }));
+  return shuffled.slice(0, amount).map((q) => shuffleQuestionOptions(q));
 }

@@ -29,13 +29,28 @@ export function SnakeGame() {
   const [wrapWalls, setWrapWalls] = useState(true);
   const dirRef = useRef<SnakeDir>('right');
   const nextDirRef = useRef<SnakeDir>('right');
+  const snakeRef = useRef<Point[]>(INITIAL_SNAKE);
+  const foodRef = useRef<Point>(food);
+  const scoreRef = useRef<number>(score);
+  const bestRef = useRef<number>(best);
+  const wrapWallsRef = useRef<boolean>(wrapWalls);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
+  snakeRef.current = snake;
+  foodRef.current = food;
+  scoreRef.current = score;
+  bestRef.current = best;
+  wrapWallsRef.current = wrapWalls;
+
   const startGame = useCallback(() => {
+    const initialFood = spawnFood(INITIAL_SNAKE);
     dirRef.current = 'right';
     nextDirRef.current = 'right';
+    snakeRef.current = INITIAL_SNAKE;
+    foodRef.current = initialFood;
+    scoreRef.current = 0;
     setSnake(INITIAL_SNAKE);
-    setFood(spawnFood(INITIAL_SNAKE));
+    setFood(initialFood);
     setScore(0);
     setStatus('playing');
     soundManager.click();
@@ -52,36 +67,42 @@ export function SnakeGame() {
     const speedMs = Math.max(85, 165 - Math.floor(score / 3) * 8);
     const id = window.setInterval(() => {
       dirRef.current = nextDirRef.current;
-      setSnake((prev) => {
-        const res = stepSnake({ snake: prev, dir: dirRef.current, food, wrapWalls });
-        if (res.dead) {
-          setStatus('dead');
-          soundManager.wrong();
-          return prev;
-        }
-        if (res.ate) {
-          soundManager.merge();
-          setScore((s) => {
-            const nextScore = s + 1;
-            setBest((prevBest) => {
-              if (nextScore > prevBest) {
-                writeJson(BEST_KEY, nextScore);
-                return nextScore;
-              }
-              return prevBest;
-            });
-            return nextScore;
-          });
-          setFood(spawnFood(res.snake));
-        }
-        return res.snake;
+      const res = stepSnake({
+        snake: snakeRef.current,
+        dir: dirRef.current,
+        food: foodRef.current,
+        wrapWalls: wrapWallsRef.current,
       });
+      if (res.dead) {
+        setStatus('dead');
+        soundManager.wrong();
+        return;
+      }
+      snakeRef.current = res.snake;
+      setSnake(res.snake);
+      if (res.ate) {
+        const nextScore = scoreRef.current + 1;
+        const nextFood = spawnFood(res.snake);
+        scoreRef.current = nextScore;
+        foodRef.current = nextFood;
+        soundManager.merge();
+        setScore(nextScore);
+        setFood(nextFood);
+        if (nextScore > bestRef.current) {
+          bestRef.current = nextScore;
+          setBest(nextScore);
+          writeJson(BEST_KEY, nextScore);
+        }
+      }
     }, speedMs);
     return () => window.clearInterval(id);
-  }, [food, score, status, wrapWalls]);
+  }, [score, status]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const map: Record<string, SnakeDir> = {
         ArrowUp: 'up',
         ArrowDown: 'down',

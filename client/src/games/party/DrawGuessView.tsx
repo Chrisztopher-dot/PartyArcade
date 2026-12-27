@@ -65,12 +65,11 @@ function floodFill(ctx: CanvasRenderingContext2D, nx: number, ny: number, hexCol
 
   const stack: number[] = [startX, startY];
   const visited = new Uint8Array(w * h);
+  visited[startY * w + startX] = 1;
   while (stack.length > 0) {
     const y = stack.pop()!;
     const x = stack.pop()!;
-    if (x < 0 || x >= w || y < 0 || y >= h) continue;
     const p = y * w + x;
-    if (visited[p]) continue;
     const idx = p * 4;
     if (
       Math.abs(data[idx] - tr) > tol ||
@@ -79,12 +78,26 @@ function floodFill(ctx: CanvasRenderingContext2D, nx: number, ny: number, hexCol
     ) {
       continue;
     }
-    visited[p] = 1;
     data[idx] = fr;
     data[idx + 1] = fg;
     data[idx + 2] = fb;
     data[idx + 3] = fa;
-    stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1);
+    if (x + 1 < w && !visited[p + 1]) {
+      visited[p + 1] = 1;
+      stack.push(x + 1, y);
+    }
+    if (x - 1 >= 0 && !visited[p - 1]) {
+      visited[p - 1] = 1;
+      stack.push(x - 1, y);
+    }
+    if (y + 1 < h && !visited[p + w]) {
+      visited[p + w] = 1;
+      stack.push(x, y + 1);
+    }
+    if (y - 1 >= 0 && !visited[p - w]) {
+      visited[p - w] = 1;
+      stack.push(x, y - 1);
+    }
   }
   ctx.putImageData(img, 0, 0);
 }
@@ -138,14 +151,24 @@ export function DrawGuessView({
   const reducedMotion = useReducedMotion();
   const totalSeconds = Math.max(1, Math.round((game.roundDurationMs ?? 60_000) / 1000));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const guessFeedRef = useRef<HTMLDivElement | null>(null);
   const localStrokesRef = useRef<DrawStroke[]>([]);
+  const lastRoundRef = useRef<number>(-1);
   const drawingRef = useRef(false);
   const activePointsRef = useRef<Array<{ x: number; y: number }>>([]);
+  const lastPreviewPointRef = useRef<{ x: number; y: number } | null>(null);
   const lastPreviewAtRef = useRef(0);
   const [color, setColor] = useState(COLORS[1]);
   const [size, setSize] = useState(8);
   const [tool, setTool] = useState<'pen' | 'eraser' | 'fill'>('pen');
+  const activeToolRef = useRef<{ color: string; size: number; tool: 'pen' | 'eraser' | 'fill' }>({
+    color: COLORS[1],
+    size: 8,
+    tool: 'pen',
+  });
+  activeToolRef.current = { color, size, tool };
   const [guessText, setGuessText] = useState('');
+  const [guessError, setGuessError] = useState<string | null>(null);
   const [strokeCount, setStrokeCount] = useState(0);
 
   const isHost = room.hostPlayerId === playerId;
@@ -165,13 +188,55 @@ export function DrawGuessView({
     for (const s of strokes) {
       drawStrokeOnCtx(ctx, s, canvas.width, canvas.height);
     }
+    if (drawingRef.current && activePointsRef.current.length > 0 && activeToolRef.current.tool !== 'fill') {
+      drawStrokeOnCtx(
+        ctx,
+        {
+          id: 'active',
+          points: activePointsRef.current,
+          color: activeToolRef.current.color,
+          size: activeToolRef.current.size,
+          tool: activeToolRef.current.tool,
+        },
+        canvas.width,
+        canvas.height
+      );
+    }
   }, []);
 
   useEffect(() => {
-    localStrokesRef.current = [...game.strokes];
-    setStrokeCount(game.strokes.length);
-    repaintAll(localStrokesRef.current);
+    const roundChanged = lastRoundRef.current !== game.round;
+    if (roundChanged) {
+      lastRoundRef.current = game.round;
+      drawingRef.current = false;
+      activePointsRef.current = [];
+      lastPreviewPointRef.current = null;
+      setGuessError(null);
+      localStrokesRef.current = [...game.strokes];
+      setStrokeCount(game.strokes.length);
+      repaintAll(localStrokesRef.current);
+      return;
+    }
+
+    // Only resync from room snapshot if our local stroke list actually diverged (e.g. reconnect)
+    const local = localStrokesRef.current;
+    const serverLen = game.strokes.length;
+    const sameTail =
+      serverLen === local.length &&
+      (serverLen === 0 || game.strokes[serverLen - 1]?.id === local[local.length - 1]?.id);
+    if (!sameTail && !drawingRef.current) {
+      localStrokesRef.current = [...game.strokes];
+      setStrokeCount(serverLen);
+      repaintAll(localStrokesRef.current);
+    }
   }, [game.round, game.strokes, repaintAll]);
+
+  useEffect(() => {
+    const el = guessFeedRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [game.guesses.length]);
 
   useEffect(() => {
     if (game.stage === 'podium' && !isSpectator && !isTvHost) {
@@ -181,6 +246,7 @@ export function DrawGuessView({
 
   useEffect(() => {
     const unsubStroke = subscribeStroke((stroke) => {
+      if (localStrokesRef.current.some((s) => s.id === stroke.id)) return;
       localStrokesRef.current.push(stroke);
       setStrokeCount(localStrokesRef.current.length);
       const canvas = canvasRef.current;
@@ -259,6 +325,17 @@ export function DrawGuessView({
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
     activePointsRef.current = [pt];
+    lastPreviewPointRef.current = pt;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      drawStrokeOnCtx(
+        ctx,
+        { id: 'tmp-dot', points: [pt], color, size, tool },
+        canvas.width,
+        canvas.height
+      );
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -278,7 +355,9 @@ export function DrawGuessView({
       const now = performance.now();
       if (now - lastPreviewAtRef.current >= 28) {
         lastPreviewAtRef.current = now;
-        onSendPreview({ from: prev, to: pt, color, size, tool });
+        const previewFrom = lastPreviewPointRef.current ?? prev;
+        lastPreviewPointRef.current = pt;
+        onSendPreview({ from: previewFrom, to: pt, color, size, tool });
       }
     }
   };
@@ -288,6 +367,7 @@ export function DrawGuessView({
     drawingRef.current = false;
     const pts = activePointsRef.current;
     activePointsRef.current = [];
+    lastPreviewPointRef.current = null;
     if (pts.length === 0 || tool === 'fill') return;
 
     for (let i = 0; i < pts.length; i += 180) {
@@ -307,11 +387,18 @@ export function DrawGuessView({
 
   const handleGuessSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guessText.trim()) return;
     const text = guessText.trim();
-    setGuessText('');
+    if (!text) return;
+    setGuessError(null);
     const res = await onSubmitGuess(text);
-    if (res?.isCorrect) soundManager.correct();
+    if (!res?.ok) {
+      soundManager.wrong();
+      const code = res?.error ?? 'GENERIC';
+      setGuessError(t.party.errors[code as keyof typeof t.party.errors] ?? t.party.errors.GENERIC);
+      return;
+    }
+    setGuessText('');
+    if (res.isCorrect) soundManager.correct();
     else soundManager.click();
   };
 
@@ -499,7 +586,7 @@ export function DrawGuessView({
         {/* Guess feed */}
         <div className="flex flex-col gap-3">
           <div className="glass-panel flex h-[280px] flex-col p-3 lg:h-[360px]">
-            <div className="flex-1 space-y-1.5 overflow-y-auto pr-1" aria-live="polite">
+            <div ref={guessFeedRef} className="flex-1 space-y-1.5 overflow-y-auto pr-1" aria-live="polite">
               {game.guesses.length === 0 ? (
                 <p className="py-8 text-center text-xs text-slate-500">{t.party.draw.noGuesses}</p>
               ) : (
@@ -520,25 +607,35 @@ export function DrawGuessView({
             </div>
 
             {!game.isDrawer && !isSpectator && !isTvHost && game.stage === 'drawing' && (
-              <form onSubmit={handleGuessSubmit} className="mt-2 flex gap-1.5">
-                <input
-                  type="text"
-                  maxLength={60}
-                  disabled={alreadyGuessed}
-                  value={guessText}
-                  onChange={(e) => setGuessText(e.target.value)}
-                  placeholder={alreadyGuessed ? t.party.draw.guessedCorrect : t.party.draw.guessPlaceholder}
-                  className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-card px-3 py-2 text-sm text-white placeholder-slate-500 disabled:opacity-60"
-                />
-                <button
-                  type="submit"
-                  disabled={alreadyGuessed || !guessText.trim()}
-                  className="btn-lime px-3 py-2"
-                  aria-label={t.party.draw.guessBtn}
-                >
-                  <Send className="h-4 w-4" />
-                </button>
-              </form>
+              <div className="mt-2 space-y-1">
+                <form onSubmit={handleGuessSubmit} className="flex gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    disabled={alreadyGuessed}
+                    value={guessText}
+                    onChange={(e) => {
+                      setGuessText(e.target.value);
+                      if (guessError) setGuessError(null);
+                    }}
+                    placeholder={alreadyGuessed ? t.party.draw.guessedCorrect : t.party.draw.guessPlaceholder}
+                    className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-card px-3 py-2 text-sm text-white placeholder-slate-500 disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={alreadyGuessed || !guessText.trim()}
+                    className="btn-lime px-3 py-2"
+                    aria-label={t.party.draw.guessBtn}
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+                {guessError && (
+                  <p role="alert" className="text-xs font-semibold text-arcade-coral">
+                    {guessError}
+                  </p>
+                )}
+              </div>
             )}
           </div>
           <Leaderboard players={room.players} />

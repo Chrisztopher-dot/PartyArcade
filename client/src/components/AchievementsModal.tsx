@@ -14,8 +14,18 @@ interface AchievementsModalProps {
 
 export function AchievementsModal({ open, onClose, unlocked, onProgressImported }: AchievementsModalProps) {
   const { t } = useI18n();
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    return () => {
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus();
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,7 +48,7 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
     a.download = `partyarcade-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMsg(t.achievements.exportDone);
+    setStatusMsg({ text: t.achievements.exportDone });
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -49,13 +59,13 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
       const text = await file.text();
       const ok = importProgressBackup(text);
       if (ok) {
-        setStatusMsg(t.achievements.importDone);
+        setStatusMsg({ text: t.achievements.importDone });
         onProgressImported?.();
       } else {
-        setStatusMsg(t.achievements.importError);
+        setStatusMsg({ text: t.achievements.importError, isError: true });
       }
     } catch {
-      setStatusMsg(t.achievements.importError);
+      setStatusMsg({ text: t.achievements.importError, isError: true });
     }
   };
 
@@ -133,8 +143,11 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
             />
           </div>
           {statusMsg && (
-            <p className="text-xs font-semibold text-arcade-neon" aria-live="polite">
-              {statusMsg}
+            <p
+              className={`text-xs font-semibold ${statusMsg.isError ? 'text-arcade-coral' : 'text-arcade-neon'}`}
+              aria-live="polite"
+            >
+              {statusMsg.text}
             </p>
           )}
         </div>

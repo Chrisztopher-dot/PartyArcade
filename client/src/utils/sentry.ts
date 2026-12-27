@@ -73,7 +73,7 @@ export function scrubClientText(input: string): string {
     .replace(/([?&]room=)[A-Za-z0-9]{4}\b/gi, '$1[ROOM]')
     .replace(/(\/rooms?\/)[A-Za-z0-9]{4}\b/gi, '$1[ROOM]')
     .replace(
-      /\b(sessionToken|token|password|secret|api[_-]?key|sentry_key|roomCode|room)\s*([:=])\s*(?!\[ROOM\])([^\s,&"')]+)/gi,
+      /["']?\b(sessionToken|token|password|secret|api[_-]?key|sentry_key|roomCode|room)\b["']?\s*([:=])\s*["']?(?!\[ROOM\])([^\s,&"')]+)["']?/gi,
       '$1$2[REDACTED]'
     )
     .slice(0, 1000);

@@ -14,11 +14,15 @@ export const ALL_ACHIEVEMENTS: Array<{ id: AchievementId; icon: string }> = [
   { id: 'daily_streaker', icon: '📅' },
 ];
 
+const VALID_ACHIEVEMENT_IDS = new Set<string>(ALL_ACHIEVEMENTS.map((a) => a.id));
+
 type UnlockListener = (id: AchievementId) => void;
 const listeners = new Set<UnlockListener>();
 
 export function getUnlockedAchievements(): AchievementId[] {
-  return readJson<AchievementId[]>(STORAGE_KEY, []);
+  const raw = readJson<unknown>(STORAGE_KEY, []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id): id is AchievementId => typeof id === 'string' && VALID_ACHIEVEMENT_IDS.has(id));
 }
 
 export function unlockAchievement(id: AchievementId): boolean {

@@ -4,11 +4,13 @@ import { logger } from '../logger.js';
 import { redisStore } from '../redisClient.js';
 import { OpenTdbResponseSchema, sanitizeText } from '../schemas.js';
 import type { Language, TriviaCategory, TriviaDifficulty, TriviaQuestion } from '../types.js';
+import { assertSafeExternalUrl, readBoundedJson } from '../utils/safeFetch.js';
 import { getRemoteContentPack } from './contentPackService.js';
 import {
   buildQuestionFingerprint,
   getSeenTriviaIds,
   recordSeenTriviaIds,
+  resetSeenTriviaIds,
 } from './contentRotation.js';
 
 const OPENTDB_CATEGORY_MAP: Partial<Record<TriviaCategory, number>> = {
@@ -24,26 +26,60 @@ const OPENTDB_CATEGORY_MAP: Partial<Record<TriviaCategory, number>> = {
 const MAX_POOL_SIZE = 150;
 const FETCH_BATCH_SIZE = 25;
 
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&eacute;/g, 'é')
-    .replace(/&Eacute;/g, 'É')
-    .replace(/&uuml;/g, 'ü')
-    .replace(/&ouml;/g, 'ö')
-    .replace(/&auml;/g, 'ä')
-    .replace(/&aring;/g, 'å')
-    .replace(/&ldquo;|&rdquo;/g, '"')
-    .replace(/&lsquo;|&rsquo;/g, "'")
-    .replace(/&#(\d+);/g, (_, code) => {
-      const n = Number(code);
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  quot: '"',
+  apos: "'",
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  deg: '°',
+  shy: '',
+  pi: 'π',
+  sup2: '²',
+  sup3: '³',
+  ldquo: '"',
+  rdquo: '"',
+  lsquo: "'",
+  rsquo: "'",
+  eacute: 'é',
+  Eacute: 'É',
+  aacute: 'á',
+  Aacute: 'Á',
+  iacute: 'í',
+  Iacute: 'Í',
+  oacute: 'ó',
+  Oacute: 'Ó',
+  uacute: 'ú',
+  Uacute: 'Ú',
+  ntilde: 'ñ',
+  Ntilde: 'Ñ',
+  uuml: 'ü',
+  Uuml: 'Ü',
+  ouml: 'ö',
+  Ouml: 'Ö',
+  auml: 'ä',
+  Auml: 'Ä',
+  aring: 'å',
+  Aring: 'Å',
+};
+
+/** Single-pass HTML entity decoder (handles named, decimal & hex entities without double-unescaping &amp;). */
+export function decodeHtmlEntities(input: string): string {
+  return input.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|([a-zA-Z0-9]+));/g, (match, hex, dec, named) => {
+    if (hex) {
+      const n = Number.parseInt(hex, 16);
       return n >= 32 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
-    });
+    }
+    if (dec) {
+      const n = Number.parseInt(dec, 10);
+      return n >= 32 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    }
+    return Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, named) ? NAMED_HTML_ENTITIES[named] : match;
+  });
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -86,13 +122,7 @@ async function fetchOpenTdbBatch(
   const apiBase = config.triviaApiUrl;
   try {
     const url = new URL(apiBase);
-    const isLocalHttp =
-      url.protocol === 'http:' &&
-      (url.hostname === 'localhost' || url.hostname === '127.0.0.1') &&
-      !config.isProd;
-    if (url.protocol !== 'https:' && !isLocalHttp) {
-      throw new Error('Blocked unsafe TRIVIA_API_URL protocol (HTTPS required)');
-    }
+    assertSafeExternalUrl(url, config.isProd, 'TRIVIA_API_URL');
 
     url.searchParams.set('amount', String(batchSize));
     url.searchParams.set('type', 'multiple');
@@ -102,17 +132,21 @@ async function fetchOpenTdbBatch(
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(url.toString(), {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    clearTimeout(timeout);
-
-    if (!res.ok) {
-      throw new Error(`Trivia API HTTP ${res.status}`);
+    let raw: unknown;
+    try {
+      const res = await fetch(url.toString(), {
+        redirect: 'error',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        throw new Error(`Trivia API HTTP ${res.status}`);
+      }
+      raw = await readBoundedJson(res, 256 * 1024);
+    } finally {
+      clearTimeout(timeout);
     }
 
-    const raw = await res.json();
     const validated = OpenTdbResponseSchema.safeParse(raw);
     if (!validated.success || validated.data.response_code !== 0 || validated.data.results.length === 0) {
       return null;
@@ -161,29 +195,71 @@ export async function fetchTriviaQuestions(
   const remotePack = await getRemoteContentPack();
   const seenIds = roomCode ? await getSeenTriviaIds(roomCode, language) : new Set<string>();
 
-  const pickWithoutRepeats = (pool: TriviaQuestion[]): TriviaQuestion[] => {
-    const unseen = pool.filter((q) => !seenIds.has(buildQuestionFingerprint(q.question)));
-    const sourcePool = unseen.length >= amount ? unseen : pool;
-    return shuffle(sourcePool).slice(0, amount);
+  const pickWithoutRepeats = (
+    primaryPool: TriviaQuestion[],
+    fallbackPool: TriviaQuestion[] = []
+  ): { items: TriviaQuestion[]; cycled: boolean } => {
+    const unseenPrimary = primaryPool.filter((q) => !seenIds.has(buildQuestionFingerprint(q.question)));
+    let cycled = false;
+    let picked: TriviaQuestion[];
+
+    if (unseenPrimary.length >= amount) {
+      picked = shuffle(unseenPrimary).slice(0, amount);
+    } else if (primaryPool.length >= amount) {
+      // Enough exact matches exist in total — prefer unseen first, then cycle within exact matches
+      const unseenFps = new Set(unseenPrimary.map((q) => buildQuestionFingerprint(q.question)));
+      const seenPrimary = shuffle(
+        primaryPool.filter((q) => !unseenFps.has(buildQuestionFingerprint(q.question)))
+      );
+      picked = [...shuffle(unseenPrimary), ...seenPrimary].slice(0, amount);
+      cycled = true;
+    } else {
+      // Fewer exact matches exist than requested — keep ALL exact matches and fill ONLY the deficit from fallback
+      const exactPicked = shuffle(primaryPool);
+      const exactFps = new Set(exactPicked.map((q) => buildQuestionFingerprint(q.question)));
+      const remainingFallback = fallbackPool.filter(
+        (q) => !exactFps.has(buildQuestionFingerprint(q.question))
+      );
+      const unseenFallback = remainingFallback.filter(
+        (q) => !seenIds.has(buildQuestionFingerprint(q.question))
+      );
+      const deficit = amount - exactPicked.length;
+      const fillPool = unseenFallback.length >= deficit ? unseenFallback : remainingFallback;
+      if (unseenFallback.length < deficit) cycled = true;
+      picked = [...exactPicked, ...shuffle(fillPool).slice(0, deficit)];
+    }
+
+    return { items: picked, cycled };
   };
 
-  // Swedish rooms: merge local curated Swedish bank + optional remote SV content pack
+  const persistSeen = async (picked: TriviaQuestion[], cycled: boolean) => {
+    if (!roomCode) return;
+    const fps = picked.map((q) => buildQuestionFingerprint(q.question));
+    if (cycled) {
+      await resetSeenTriviaIds(roomCode, language, fps);
+    } else {
+      await recordSeenTriviaIds(roomCode, language, fps);
+    }
+  };
+
+  // Swedish rooms: strictly prefer category/difficulty matches before broadening
   if (language === 'sv') {
-    const localPool = getLocalQuestions('sv', 100, category, difficulty);
-    const remoteSv = remotePack.trivia.sv.filter(
+    const exactLocal = getLocalQuestions('sv', 100, category, difficulty, false);
+    const exactRemote = remotePack.trivia.sv.filter(
       (q) =>
         (category === 'any' || q.category.toLowerCase() === category) &&
         (difficulty === 'any' || q.difficulty === difficulty)
     );
-    const combined = mergeQuestionPools(localPool, remoteSv);
-    const picked = pickWithoutRepeats(combined);
-    if (roomCode) {
-      await recordSeenTriviaIds(
-        roomCode,
-        language,
-        picked.map((q) => buildQuestionFingerprint(q.question))
-      );
-    }
+    const exactCombined = mergeQuestionPools(exactLocal, exactRemote);
+    const broadenedFallback =
+      exactCombined.length < amount
+        ? mergeQuestionPools(
+            getLocalQuestions('sv', 100, category, 'any', false),
+            getLocalQuestions('sv', 100, 'any', 'any', false)
+          )
+        : [];
+    const { items: picked, cycled } = pickWithoutRepeats(exactCombined, broadenedFallback);
+    await persistSeen(picked, cycled);
     return {
       questions: picked,
       source: picked.some((q) => q.source === 'api') ? 'api' : 'local',
@@ -206,7 +282,7 @@ export async function fetchTriviaQuestions(
   }
 
   const unseenInCache = cachedPool.filter((q) => !seenIds.has(buildQuestionFingerprint(q.question)));
-  let dataSource: 'local' | 'api' | 'cache' = cachedPool.length > 0 ? 'cache' : 'local';
+  let fetchedFresh = false;
 
   // Fetch a fresh batch from OpenTDB whenever cache is empty OR unseen questions run low
   if (unseenInCache.length < amount * 2) {
@@ -217,7 +293,7 @@ export async function fetchTriviaQuestions(
         freshBatch
       );
       await redisStore.set(cacheKey, JSON.stringify(cachedPool), cacheTtl);
-      dataSource = 'api';
+      fetchedFresh = true;
       logger.info(
         { poolSize: cachedPool.length, added: freshBatch.length, category, difficulty },
         'Updated rolling OpenTDB trivia pool'
@@ -225,29 +301,41 @@ export async function fetchTriviaQuestions(
     }
   }
 
-  // Merge remote EN pack + cached API pool + local EN fallback
-  const localEn = getLocalQuestions('en', 100, category, difficulty);
-  const remoteEn = remotePack.trivia.en;
-  const fullPool = mergeQuestionPools(
-    mergeQuestionPools(localEn, remoteEn),
+  // Strictly match category/difficulty across OpenTDB cache + remote EN pack + exact local EN bank
+  const exactLocalEn = getLocalQuestions('en', 100, category, difficulty, false);
+  const exactRemoteEn = remotePack.trivia.en.filter(
+    (q) =>
+      (category === 'any' || q.category.toLowerCase() === category) &&
+      (difficulty === 'any' || q.difficulty === difficulty)
+  );
+  const exactPool = mergeQuestionPools(
+    mergeQuestionPools(exactLocalEn, exactRemoteEn),
     cachedPool
   );
+  const broadenedEn =
+    exactPool.length < amount
+      ? mergeQuestionPools(
+          getLocalQuestions('en', 100, category, 'any', false),
+          getLocalQuestions('en', 100, 'any', 'any', false)
+        )
+      : [];
 
-  const picked = pickWithoutRepeats(fullPool).map((q) => ({
+  const { items: rawPicked, cycled } = pickWithoutRepeats(exactPool, broadenedEn);
+  const picked = rawPicked.map((q) => ({
     ...q,
-    source: q.source === 'api' && dataSource === 'cache' ? ('cache' as const) : q.source,
+    source: q.source === 'api' && !fetchedFresh ? ('cache' as const) : q.source,
   }));
 
-  if (roomCode) {
-    await recordSeenTriviaIds(
-      roomCode,
-      language,
-      picked.map((q) => buildQuestionFingerprint(q.question))
-    );
-  }
+  await persistSeen(picked, cycled);
+
+  const resolvedSource: 'local' | 'api' | 'cache' = picked.some((q) => q.source === 'api')
+    ? 'api'
+    : picked.some((q) => q.source === 'cache')
+      ? 'cache'
+      : 'local';
 
   return {
     questions: picked,
-    source: dataSource,
+    source: resolvedSource,
   };
 }

@@ -153,29 +153,39 @@ export function MemoryGame() {
       </div>
 
       <div className="relative glass-panel p-3" role="grid" aria-label={t.arcade.memory.gridAria}>
-        <div className="grid grid-cols-4 gap-2.5">
-          {deck.map((card, idx) => {
-            const isUp = flipped.includes(idx) || matched.includes(idx);
-            const isMatched = matched.includes(idx);
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => handleFlip(idx)}
-                aria-label={`${t.arcade.memory.cardAria} ${idx + 1}`}
-                aria-pressed={isUp}
-                className={`flex aspect-square items-center justify-center rounded-xl border-2 text-3xl transition-all duration-150 touch-manipulation sm:text-4xl ${
-                  isMatched
-                    ? 'border-arcade-neon bg-arcade-lime/20 shadow-glowLime'
-                    : isUp
-                      ? 'border-arcade-blue bg-arcade-card shadow-glowBlue'
-                      : 'border-arcade-border bg-arcade-bg/80 hover:border-arcade-blue/60 active:scale-95'
-                }`}
-              >
-                {isUp ? card.symbol : '?'}
-              </button>
-            );
-          })}
+        <div className="space-y-2.5">
+          {[0, 1, 2, 3].map((rowIdx) => (
+            <div key={rowIdx} role="row" className="grid grid-cols-4 gap-2.5">
+              {deck.slice(rowIdx * 4, rowIdx * 4 + 4).map((card, colIdx) => {
+                const idx = rowIdx * 4 + colIdx;
+                const isUp = flipped.includes(idx) || matched.includes(idx);
+                const isMatched = matched.includes(idx);
+                return (
+                  <div key={card.id} role="gridcell">
+                    <button
+                      type="button"
+                      onClick={() => handleFlip(idx)}
+                      aria-label={
+                        isUp
+                          ? `${t.arcade.memory.cardAria} ${idx + 1} — ${card.symbol}`
+                          : `${t.arcade.memory.cardAria} ${idx + 1}`
+                      }
+                      aria-pressed={isUp}
+                      className={`flex aspect-square w-full items-center justify-center rounded-xl border-2 text-3xl transition-all duration-150 touch-manipulation sm:text-4xl ${
+                        isMatched
+                          ? 'border-arcade-neon bg-arcade-lime/20 shadow-glowLime'
+                          : isUp
+                            ? 'border-arcade-blue bg-arcade-card shadow-glowBlue'
+                            : 'border-arcade-border bg-arcade-bg/80 hover:border-arcade-blue/60 active:scale-95'
+                      }`}
+                    >
+                      {isUp ? card.symbol : '?'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         {won && (

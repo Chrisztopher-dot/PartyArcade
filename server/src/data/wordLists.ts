@@ -119,6 +119,7 @@ export function buildWordHint(word: string, revealedIndices: number[] = []): str
     .split('')
     .map((ch, idx) => {
       if (ch === ' ') return '   ';
+      if (ch === '-') return '-';
       return revealed.has(idx) ? ch.toUpperCase() : '_';
     })
     .join(' ');
@@ -129,7 +130,7 @@ export function pickNextRevealIndex(word: string, revealedIndices: number[]): nu
   const already = new Set(revealedIndices);
   const candidates: number[] = [];
   for (let i = 0; i < word.length; i++) {
-    if (word[i] !== ' ' && !already.has(i)) {
+    if (word[i] !== ' ' && word[i] !== '-' && !already.has(i)) {
       candidates.push(i);
     }
   }

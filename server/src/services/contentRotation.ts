@@ -87,6 +87,16 @@ export async function recordSeenTriviaIds(
   await saveSeenList(key, [...current, ...ids], maxKeep);
 }
 
+export async function resetSeenTriviaIds(
+  roomCode: string,
+  language: Language,
+  ids: string[],
+  maxKeep = 200
+): Promise<void> {
+  const key = `seen:trivia:${roomCode.toUpperCase()}:${language}`;
+  await saveSeenList(key, ids, maxKeep);
+}
+
 export function buildQuestionFingerprint(questionText: string): string {
   return `q-${hashKey(questionText)}`;
 }

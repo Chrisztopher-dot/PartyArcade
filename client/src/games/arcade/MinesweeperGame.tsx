@@ -65,10 +65,17 @@ export function MinesweeperGame() {
       toggleFlag(r, c);
       return;
     }
+    if (board[r][c].flagged || board[r][c].revealed) return;
 
     let working = board;
     if (!initialized) {
-      working = populateMines(size, mineCount, r, c);
+      const generated = populateMines(size, mineCount, r, c);
+      working = generated.map((row, ri) =>
+        row.map((cell, ci) => ({
+          ...cell,
+          flagged: !(ri === r && ci === c) && board[ri][ci].flagged,
+        }))
+      );
       setInitialized(true);
     }
 
@@ -146,38 +153,54 @@ export function MinesweeperGame() {
       </div>
 
       <div className="relative glass-panel p-2.5" role="grid" aria-label={t.arcade.mines.gridAria}>
-        <div
-          className="grid gap-1"
-          style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
-        >
-          {board.map((row, r) =>
-            row.map((cell, c) => (
-              <button
-                key={`${r}-${c}`}
-                type="button"
-                onClick={() => handleCellClick(r, c)}
-                onContextMenu={(e) => handleRightClick(e, r, c)}
-                aria-label={`${t.arcade.mines.cellAria} ${r + 1},${c + 1}`}
-                className={`flex aspect-square items-center justify-center rounded-md border font-mono text-xs sm:text-sm font-bold touch-manipulation transition-colors ${
-                  cell.revealed
-                    ? cell.isMine
-                      ? 'border-arcade-coral bg-arcade-coral/30 text-white'
-                      : 'border-arcade-border/40 bg-arcade-bg/70'
-                    : 'border-arcade-border bg-arcade-card hover:border-arcade-blue/60 active:scale-95'
-                } ${cell.revealed && cell.adjacent > 0 ? NUM_COLORS[cell.adjacent] : ''}`}
-              >
-                {cell.revealed
+        <div className="space-y-1">
+          {board.map((row, r) => (
+            <div
+              key={r}
+              role="row"
+              className="grid gap-1"
+              style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
+            >
+              {row.map((cell, c) => {
+                const stateSuffix = cell.revealed
                   ? cell.isMine
-                    ? '💣'
+                    ? ' 💣'
                     : cell.adjacent > 0
-                      ? cell.adjacent
+                      ? ` (${cell.adjacent})`
                       : ''
                   : cell.flagged
-                    ? '🚩'
-                    : ''}
-              </button>
-            ))
-          )}
+                    ? ' 🚩'
+                    : '';
+                return (
+                  <div key={`${r}-${c}`} role="gridcell">
+                    <button
+                      type="button"
+                      onClick={() => handleCellClick(r, c)}
+                      onContextMenu={(e) => handleRightClick(e, r, c)}
+                      aria-label={`${t.arcade.mines.cellAria} ${r + 1},${c + 1}${stateSuffix}`}
+                      className={`flex aspect-square w-full items-center justify-center rounded-md border font-mono text-xs sm:text-sm font-bold touch-manipulation transition-colors ${
+                        cell.revealed
+                          ? cell.isMine
+                            ? 'border-arcade-coral bg-arcade-coral/30 text-white'
+                            : 'border-arcade-border/40 bg-arcade-bg/70'
+                          : 'border-arcade-border bg-arcade-card hover:border-arcade-blue/60 active:scale-95'
+                      } ${cell.revealed && cell.adjacent > 0 ? NUM_COLORS[cell.adjacent] : ''}`}
+                    >
+                      {cell.revealed
+                        ? cell.isMine
+                          ? '💣'
+                          : cell.adjacent > 0
+                            ? cell.adjacent
+                            : ''
+                        : cell.flagged
+                          ? '🚩'
+                          : ''}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         {status !== 'playing' && (

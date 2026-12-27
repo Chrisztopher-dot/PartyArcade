@@ -9,7 +9,7 @@ COPY package.json package-lock.json* ./
 COPY server/package.json ./server/
 COPY client/package.json ./client/
 
-RUN npm ci --workspace=server --include-workspace-root=false || npm install --workspace=server
+RUN npm ci --workspace=server --include-workspace-root=false
 
 COPY server/ ./server/
 RUN npm run build --workspace=server
@@ -25,7 +25,7 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json* ./
 COPY server/package.json ./server/
 
-RUN npm ci --workspace=server --omit=dev --include-workspace-root=false || npm install --workspace=server --omit=dev
+RUN npm ci --workspace=server --omit=dev --include-workspace-root=false
 
 COPY --from=builder /app/server/dist ./server/dist
 

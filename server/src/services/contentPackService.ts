@@ -6,28 +6,36 @@ import { logger } from '../logger.js';
 import { redisStore } from '../redisClient.js';
 import { sanitizeText } from '../schemas.js';
 import type { Language, TriviaQuestion } from '../types.js';
+import { readBoundedJson } from '../utils/safeFetch.js';
 
 const FEED_CACHE_KEY = 'content:remotePack';
 const FEED_TTL_SECONDS = 6 * 60 * 60; // Refresh every 6 hours
+const FEED_FAILURE_TTL_SECONDS = 60; // Negative-cache outages briefly so rounds never stall 4s each
+
+const cleanString = (minLen: number, maxLen: number) =>
+  z
+    .string()
+    .transform((s) => sanitizeText(s, maxLen))
+    .refine((s) => s.length >= minLen, `Must be at least ${minLen} characters`);
 
 const RemoteQuestionSchema = z.object({
-  id: z.string().min(1).max(64),
+  id: cleanString(1, 48),
   language: z.enum(['sv', 'en']),
-  category: z.string().min(1).max(60),
+  category: cleanString(1, 60),
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
-  question: z.string().min(5).max(280),
-  options: z.array(z.string().min(1).max(120)).length(4),
+  question: cleanString(5, 280),
+  options: z.array(cleanString(1, 120)).length(4),
   correctIndex: z.number().int().min(0).max(3),
 });
 
 const RemoteWordSchema = z.object({
   language: z.enum(['sv', 'en']),
-  category: z.string().min(1).max(60),
-  word: z.string().min(2).max(40),
+  category: cleanString(1, 60),
+  word: cleanString(2, 40),
 });
 
 export const RemoteContentPackSchema = z.object({
-  version: z.string().min(1).max(32),
+  version: cleanString(1, 32),
   updatedAt: z.string().optional(),
   trivia: z.array(RemoteQuestionSchema).max(500).default([]),
   imposterWords: z.array(RemoteWordSchema).max(500).default([]),
@@ -107,23 +115,25 @@ export async function getRemoteContentPack(): Promise<LoadedContentPack> {
     }
   }
 
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
+    timeout = setTimeout(() => controller.abort(), 4000);
     const res = await fetch(feedUrl, {
+      redirect: 'error',
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       throw new Error(`Feed HTTP ${res.status}`);
     }
 
-    const raw = await res.json();
+    const raw = await readBoundedJson(res, 512 * 1024);
     const normalized = normalizeRemotePack(raw);
     if (!normalized) {
       logger.warn('Remote content feed failed Zod validation — ignoring');
+      await redisStore.set(FEED_CACHE_KEY, JSON.stringify(emptyPack()), FEED_FAILURE_TTL_SECONDS);
       return emptyPack();
     }
 
@@ -144,7 +154,10 @@ export async function getRemoteContentPack(): Promise<LoadedContentPack> {
       { err: err instanceof Error ? err.message : 'feed_error' },
       'Could not fetch remote content feed — continuing with local + API pools'
     );
+    await redisStore.set(FEED_CACHE_KEY, JSON.stringify(emptyPack()), FEED_FAILURE_TTL_SECONDS);
     return emptyPack();
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 }
 

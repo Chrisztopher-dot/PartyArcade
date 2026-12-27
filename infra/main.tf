@@ -96,47 +96,93 @@ resource "aws_route_table_association" "public" {
 # ---------------- Security Groups (Least Privilege) ----------------
 resource "aws_security_group" "app_sg" {
   name        = "${var.project_name}-${var.environment}-app-sg"
-  description = "Least-privilege SG: allow only HTTP/HTTPS inbound; internal Redis/Node stay inside Docker network"
+  description = "Least-privilege SG: allow direct HTTP/HTTPS only when ALB is disabled; internal Redis/Node stay inside Docker network"
   vpc_id      = aws_vpc.main.id
 
-  ingress {
-    description = "HTTP"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    description = "HTTPS"
+  egress {
+    description = "Outbound HTTPS (OS updates, GitHub, Docker Hub, OpenTDB, LLM, SSM)"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  dynamic "ingress" {
-    for_each = var.allowed_ssh_cidr != "" ? [var.allowed_ssh_cidr] : []
-    content {
-      description = "Optional restricted SSH"
-      from_port   = 22
-      to_port     = 22
-      protocol    = "tcp"
-      cidr_blocks = [ingress.value]
-    }
+  egress {
+    description = "Outbound HTTP (ACME Let's Encrypt / package mirrors)"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
-    description = "Outbound HTTPS/DNS/package updates & external Trivia API"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "Outbound DNS (UDP)"
+    from_port   = 53
+    to_port     = 53
+    protocol    = "udp"
     cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Outbound DNS (TCP)"
+    from_port   = 53
+    to_port     = 53
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Outbound NTP time sync"
+    from_port   = 123
+    to_port     = 123
+    protocol    = "udp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Internal Redis within VPC"
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
     Name = "${var.project_name}-${var.environment}-app-sg"
   }
+}
+
+resource "aws_security_group_rule" "app_http_public" {
+  count             = var.enable_alb_tls ? 0 : 1
+  type              = "ingress"
+  description       = "Direct HTTP (enabled only when ALB TLS is disabled)"
+  from_port         = 80
+  to_port           = 80
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_security_group.app_sg.id
+}
+
+resource "aws_security_group_rule" "app_https_public" {
+  count             = var.enable_alb_tls ? 0 : 1
+  type              = "ingress"
+  description       = "Direct HTTPS for Caddy (enabled only when ALB TLS is disabled)"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  security_group_id = aws_security_group.app_sg.id
+}
+
+resource "aws_security_group_rule" "app_ssh_optional" {
+  count             = var.allowed_ssh_cidr != "" ? 1 : 0
+  type              = "ingress"
+  description       = "Optional restricted SSH"
+  from_port         = 22
+  to_port           = 22
+  protocol          = "tcp"
+  cidr_blocks       = [var.allowed_ssh_cidr]
+  security_group_id = aws_security_group.app_sg.id
 }
 
 # Example SG for internal Redis (only reachable from app_sg)
@@ -240,9 +286,15 @@ resource "aws_instance" "app_host" {
     systemctl enable --now docker
     usermod -aG docker ec2-user
     mkdir -p /usr/local/lib/docker/cli-plugins
-    curl -SL "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64" \
-      -o /usr/local/lib/docker/cli-plugins/docker-compose
-    chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+    COMPOSE_VER="v5.8.1"
+    COMPOSE_BIN="/usr/local/lib/docker/cli-plugins/docker-compose"
+    curl -fsSL "https://github.com/docker/compose/releases/download/$${COMPOSE_VER}/docker-compose-linux-x86_64" \
+      -o "$${COMPOSE_BIN}"
+    curl -fsSL "https://github.com/docker/compose/releases/download/$${COMPOSE_VER}/docker-compose-linux-x86_64.sha256" \
+      -o /tmp/docker-compose.sha256
+    echo "$(awk '{print $1}' /tmp/docker-compose.sha256)  $${COMPOSE_BIN}" | sha256sum -c -
+    rm -f /tmp/docker-compose.sha256
+    chmod +x "$${COMPOSE_BIN}"
   EOF
 
   tags = {

@@ -82,13 +82,14 @@ function PartyArcadeApp() {
   const navigateView = useCallback((next: ViewMode) => {
     setView(next);
     const url = new URL(window.location.href);
+    url.searchParams.delete('challenge');
     if (next === 'home') {
       url.searchParams.delete('game');
     } else {
       url.searchParams.set('game', next);
       url.searchParams.delete('room');
     }
-    window.history.pushState({ view: next }, '', url.pathname + url.search);
+    window.history.pushState({ view: next }, '', url.pathname + url.search + url.hash);
   }, []);
 
   // Support browser / Android Back button navigation between Home and Arcade games
@@ -176,6 +177,14 @@ function PartyArcadeApp() {
   const inPartyRoom = Boolean(party.roomState && party.playerId);
   const showHomeBtn = inPartyRoom || view !== 'home';
 
+  useEffect(() => {
+    if (inPartyRoom) {
+      setHostModalOpen(false);
+      setJoinModalOpen(false);
+      setJoinCodePrefill('');
+    }
+  }, [inPartyRoom]);
+
   return (
     <div className="min-h-screen neo-grid-bg flex flex-col">
       <Header
@@ -189,7 +198,7 @@ function PartyArcadeApp() {
       {badgeToast && (
         <div
           aria-live="polite"
-          className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xs -translate-x-1/2 rounded-2xl border border-arcade-gold/60 bg-slate-900 px-4 py-2.5 shadow-2xl animate-popIn sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
+          className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-[calc(100%-2rem)] max-w-xs -translate-x-1/2 rounded-2xl border border-arcade-gold/60 bg-slate-950/95 px-4 py-2.5 shadow-2xl animate-popIn sm:bottom-5 sm:left-auto sm:right-5 sm:translate-x-0"
         >
           <div className="flex items-center gap-3">
             <span className="text-2xl">
@@ -220,6 +229,15 @@ function PartyArcadeApp() {
       {party.reconnecting && (
         <div className="bg-arcade-blue/20 border-b border-arcade-blue/40 py-2 text-center text-xs font-semibold text-arcade-blue">
           {t.party.reconnecting}
+        </div>
+      )}
+
+      {inPartyRoom && !party.connected && !party.reconnecting && (
+        <div
+          role="alert"
+          className="bg-arcade-gold/15 border-b border-arcade-gold/40 py-2 text-center text-xs font-semibold text-arcade-gold"
+        >
+          {t.party.disconnectedBanner}
         </div>
       )}
 
@@ -386,7 +404,7 @@ function PartyArcadeApp() {
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-arcade-bg/90 text-xl transition-transform group-hover:scale-110">
                         {item.emoji}
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 w-full">
                         <p className="text-xs font-bold text-white leading-tight truncate">
                           {t.home.games[item.key].name}
                         </p>
@@ -608,7 +626,10 @@ function PartyArcadeApp() {
       <JoinRoomModal
         open={joinModalOpen}
         initialCode={joinCodePrefill}
-        onClose={() => setJoinModalOpen(false)}
+        onClose={() => {
+          setJoinModalOpen(false);
+          setJoinCodePrefill('');
+        }}
         onSubmit={handleJoinRoom}
         error={party.error}
         busy={busy}

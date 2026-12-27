@@ -67,7 +67,8 @@ export function ReactionDuelView({
   const isReveal = game.stage === 'reveal';
 
   const handleTap = () => {
-    soundManager.pop();
+    if (isGo) soundManager.pop();
+    else soundManager.wrong();
     const elapsed =
       isGo && goShownAtRef.current !== null ? Math.round(performance.now() - goShownAtRef.current) : undefined;
     onTap(elapsed);
@@ -96,23 +97,27 @@ export function ReactionDuelView({
             onClick={handleTap}
             aria-live="assertive"
             className={`flex h-64 w-full flex-col items-center justify-center rounded-3xl border-4 p-6 text-center transition-all touch-manipulation select-none sm:h-80 ${
-              isGo
-                ? 'border-white bg-arcade-lime text-slate-950 shadow-glowLime scale-[1.01] cursor-pointer'
-                : isReveal
-                  ? 'border-arcade-blue bg-arcade-surface text-white cursor-default'
-                  : 'border-arcade-coral bg-arcade-coral/20 text-white cursor-pointer'
+              isReveal
+                ? 'border-arcade-blue bg-arcade-surface text-white cursor-default'
+                : myResult?.falseStart
+                  ? 'border-arcade-coral bg-arcade-coral/25 text-white cursor-default'
+                  : isGo
+                    ? 'border-white bg-arcade-lime text-slate-950 shadow-glowLime scale-[1.01] cursor-pointer'
+                    : 'border-arcade-coral bg-arcade-coral/20 text-white cursor-pointer'
             } disabled:cursor-default`}
           >
-            <Zap className={`mb-3 h-14 w-14 ${isGo ? 'text-slate-950' : 'text-arcade-coral'}`} />
+            <Zap
+              className={`mb-3 h-14 w-14 ${isGo && !myResult?.falseStart ? 'text-slate-950' : 'text-arcade-coral'}`}
+            />
             <p className="font-display text-4xl font-bold sm:text-5xl">
-              {isGo
-                ? t.party.duel.go
-                : isReveal
-                  ? winner
-                    ? `${winner.avatar} ${winner.name}`
-                    : t.party.duel.noWinner
-                  : myResult?.falseStart
-                    ? t.party.duel.tooEarly
+              {isReveal
+                ? winner
+                  ? `${winner.avatar} ${winner.name}`
+                  : t.party.duel.noWinner
+                : myResult?.falseStart
+                  ? t.party.duel.tooEarly
+                  : isGo
+                    ? t.party.duel.go
                     : t.party.duel.wait}
             </p>
             {isReveal && winner && game.results[winner.id]?.ms !== undefined && (

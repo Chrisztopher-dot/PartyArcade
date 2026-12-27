@@ -1,16 +1,14 @@
-# Automatic HTTPS/TLS (Let's Encrypt) + HTTP->HTTPS redirect + HSTS for PartyArcade
+# Automatic HTTPS/TLS (Let's Encrypt) + HTTP->HTTPS redirect + edge proxy for PartyArcade
+# Security headers (HSTS, CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy)
+# are emitted once by the upstream hardened Nginx container to prevent duplicate headers.
 {$DOMAIN} {
 	encode zstd gzip
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "SAMEORIGIN"
-		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}
 
-	reverse_proxy client:80 {
+	reverse_proxy client:8080 {
 		header_up X-Forwarded-Proto https
 	}
 }

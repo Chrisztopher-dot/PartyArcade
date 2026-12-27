@@ -45,4 +45,21 @@ describe('Player profile & progress backup', () => {
     expect(importProgressBackup(exported)).toBe(true);
     expect(mockStorage.get('partyarcade:best2048')).toBe('2048');
   });
+
+  it('rejects malformed profile/achievements backup entries and survives corrupted storage safely', () => {
+    const poisoned = JSON.stringify({
+      version: 1,
+      entries: {
+        'partyarcade:profile': 'null',
+        'partyarcade:achievements': '{"bad":true}',
+        'partyarcade:sessionToken': '"should-be-blocked"',
+      },
+    });
+    expect(importProgressBackup(poisoned)).toBe(false);
+    expect(mockStorage.has('partyarcade:sessionToken')).toBe(false);
+
+    // Direct corrupted localStorage should never throw on read
+    mockStorage.set('partyarcade:profile', 'null');
+    expect(getSavedProfile()).toEqual({ name: '', avatar: '🎮' });
+  });
 });

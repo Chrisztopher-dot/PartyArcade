@@ -237,9 +237,9 @@ export type BombValidationResult =
   | { ok: true; word: string; source: 'dict' | 'fallback' }
   | { ok: false; reason: 'INVALID_CHARS' | 'TOO_SHORT' | 'MISSING_COMBO' | 'ALREADY_USED' | 'NOT_A_WORD' };
 
-const SV_WORD_RE = /^[a-zåäö-]+$/i;
-const EN_WORD_RE = /^[a-z-]+$/i;
-const VOWEL_RE = /[aeiouyåäö]/i;
+const SV_WORD_RE = /^[a-zåäöé]+(?:-[a-zåäöé]+)*$/i;
+const EN_WORD_RE = /^[a-z]+(?:-[a-z]+)*$/i;
+const VOWEL_RE = /[aeiouyåäöé]/i;
 const TRIPLE_SAME_RE = /(.)\1\1/i;
 
 /**
@@ -272,13 +272,14 @@ export function validateBombWord(
     return { ok: true, word, source: 'dict' };
   }
   // Fallback validation: reject obvious gibberish (no vowels, triple repeats, pure combo repeats)
+  // Check triple repeats on the raw hyphenated word so valid compounds like "glass-strut" pass.
   const stripped = word.replaceAll('-', '');
   if (
     stripped.length < 3 ||
     stripped === normCombo ||
     stripped === normCombo + normCombo ||
     !VOWEL_RE.test(stripped) ||
-    TRIPLE_SAME_RE.test(stripped)
+    TRIPLE_SAME_RE.test(word)
   ) {
     return { ok: false, reason: 'NOT_A_WORD' };
   }

@@ -9,7 +9,7 @@ COPY package.json package-lock.json* ./
 COPY client/package.json ./client/
 COPY server/package.json ./server/
 
-RUN npm ci --workspace=client --include-workspace-root=false || npm install --workspace=client
+RUN npm ci --workspace=client --include-workspace-root=false
 
 COPY client/ ./client/
 
@@ -25,16 +25,16 @@ ENV VITE_SENTRY_TRACES_SAMPLE_RATE=${VITE_SENTRY_TRACES_SAMPLE_RATE}
 RUN npm run build --workspace=client
 
 # ==============================================================================
-# Stage 2: Serve via hardened Nginx with WebSocket & API reverse proxy
+# Stage 2: Serve via hardened non-root Nginx with WebSocket & API reverse proxy
 # ==============================================================================
-FROM nginx:1.31-alpine AS runner
+FROM nginx/nginx-unprivileged:1-alpine AS runner
 
 COPY client/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/client/dist /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1/nginx-health || exit 1
+  CMD wget -qO- http://127.0.0.1:8080/nginx-health || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

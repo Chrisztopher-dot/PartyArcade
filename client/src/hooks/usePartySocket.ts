@@ -42,6 +42,7 @@ export interface RoomSettingsUpdate {
 export function usePartySocket() {
   const socketRef = useRef<Socket | null>(null);
   const reactionTimersRef = useRef<Set<number>>(new Set());
+  const roomStateRef = useRef<PublicRoomState | null>(null);
   const [connected, setConnected] = useState(false);
   const [roomState, setRoomState] = useState<PublicRoomState | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export function usePartySocket() {
     if (typeof state.serverTime === 'number' && Number.isFinite(state.serverTime)) {
       setServerTimeOffsetMs(state.serverTime - Date.now());
     }
+    roomStateRef.current = state;
     setRoomState(state);
   }, []);
 
@@ -91,6 +93,14 @@ export function usePartySocket() {
     });
     socketRef.current = socket;
 
+    let reconnectTimer: number | null = null;
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
     const attemptAutoReconnect = () => {
       try {
         const savedRoom = sessionStorage.getItem(SESSION_ROOM_KEY);
@@ -99,20 +109,40 @@ export function usePartySocket() {
         if (!savedRoom || !savedPlayer || !savedToken) return;
 
         setReconnecting(true);
+        let settled = false;
+        clearReconnectTimer();
+        reconnectTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reconnectTimer = null;
+          setReconnecting(false);
+        }, 8_000);
+
         socket.emit(
           'room:reconnect',
           { roomCode: savedRoom, playerId: savedPlayer, sessionToken: savedToken },
           (res: { ok: boolean; playerId?: string; state?: PublicRoomState }) => {
+            if (settled) return;
+            settled = true;
+            clearReconnectTimer();
             setReconnecting(false);
             if (res?.ok && res.state && res.playerId) {
               setPlayerId(res.playerId);
               applyRoomState(res.state);
             } else {
+              const hadActiveRoom = Boolean(roomStateRef.current);
               clearSession();
+              roomStateRef.current = null;
+              setRoomState(null);
+              setPlayerId(null);
+              if (hadActiveRoom) {
+                setError('SESSION_EXPIRED');
+              }
             }
           }
         );
       } catch {
+        clearReconnectTimer();
         setReconnecting(false);
       }
     };
@@ -124,6 +154,8 @@ export function usePartySocket() {
     });
 
     socket.on('disconnect', () => {
+      clearReconnectTimer();
+      setReconnecting(false);
       setConnected(false);
     });
 
@@ -133,6 +165,7 @@ export function usePartySocket() {
 
     socket.on('room:kicked', () => {
       clearSession();
+      roomStateRef.current = null;
       setRoomState(null);
       setPlayerId(null);
       setError('KICKED');
@@ -165,6 +198,7 @@ export function usePartySocket() {
 
     const timers = reactionTimersRef.current;
     return () => {
+      clearReconnectTimer();
       timers.forEach((t) => window.clearTimeout(t));
       timers.clear();
       socket.disconnect();
@@ -254,12 +288,13 @@ export function usePartySocket() {
       socketRef.current.emit('room:leave', { roomCode: code });
     }
     clearSession();
+    roomStateRef.current = null;
     setRoomState(null);
     setPlayerId(null);
     setError(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('room');
-    window.history.replaceState({}, '', url.pathname + url.search);
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
   }, [clearSession, roomState?.code]);
 
   const updateSettings = useCallback(
@@ -310,10 +345,16 @@ export function usePartySocket() {
     [emitAck, roomState]
   );
 
-  const imposterReadyToVote = useCallback(() => {
-    if (!roomState) return;
-    return emitAck('imposter:startVoting', { roomCode: roomState.code });
-  }, [emitAck, roomState]);
+  const imposterReadyToVote = useCallback(
+    (force?: boolean) => {
+      if (!roomState) return;
+      return emitAck('imposter:startVoting', {
+        roomCode: roomState.code,
+        ...(typeof force === 'boolean' ? { force } : {}),
+      });
+    },
+    [emitAck, roomState]
+  );
 
   const imposterVote = useCallback(
     (targetPlayerId: string) => {

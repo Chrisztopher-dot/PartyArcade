@@ -10,11 +10,11 @@ All `/health` and `/api/*` responses include `Cache-Control: no-store` (register
 | `GET` | `/api/trivia` | 60 req/min | None | Query params: `lang` (`sv`/`en`), `amount` (1–20), `category`, `difficulty`. Returns `{ language, source, count, questions }`. |
 | `GET` | `/api/content/status` | 60 req/min | None | Returns current pool sizes (`triviaPool`, `imposterWords`, `drawWords` per language), `llmConfigured`, and remote content pack status. |
 | `GET` | `/api/packs/presets` | 60 req/min | None | Query params: `lang` (`sv`/`en`). Lists built-in local example theme packs (zero API keys required). |
-| `POST` | `/api/packs/preset` | 60 req/min | Host token if `roomCode` set | Loads a local theme pack preset; when `roomCode` is provided, requires matching host `{ playerId, sessionToken }`. |
-| `POST` | `/api/packs/generate` | 5 req / 15 min (env-configurable) | Host token if `roomCode` set | Optional LLM-powered themed pack generator (`LLM_API_KEY`); when `roomCode` is provided, requires matching host `{ playerId, sessionToken }`. |
-| `POST` | `/api/packs/share` | 20 req / 10 min | None | Stores a Zod-validated custom pack under a 6-char CSPRNG share code in Redis (7-day TTL). |
+| `POST` | `/api/packs/preset` | 60 req/min | Host auth if `roomCode` set | Loads a local theme pack preset; when `roomCode` is provided, requires host `Authorization: Bearer <sessionToken>` + `X-Player-Id`. |
+| `POST` | `/api/packs/generate` | 5 req / 15 min + daily cap | Host auth (required) | Optional LLM-powered themed pack generator (`LLM_API_KEY`); requires active `roomCode` + matching host session. |
+| `POST` | `/api/packs/share` | 20 req / 10 min | Host auth (required) | Stores a Zod-validated custom pack under a 6-char CSPRNG share code in Redis (7-day TTL); requires active `roomCode` + matching host session. |
 | `GET` | `/api/packs/share/:code` | 60 req/min | None | Retrieves a stored shared pack by 6-char code. |
-| `POST` | `/api/packs/share/:code/apply` | 60 req/min | Host token | Applies a shared pack to `roomCode`; requires matching host `{ playerId, sessionToken }`. |
+| `POST` | `/api/packs/share/:code/apply` | 60 req/min | Host auth (required) | Applies a shared pack to `roomCode`; requires matching host `Authorization: Bearer <sessionToken>` + `X-Player-Id`. |
 | `GET` | `/api/rooms/:code` | 60 req/min | None | Public room summary for join previews (`exists`, `phase`, `language`, `selectedGame`, `activePlayers`, `maxPlayers`, `willSpectate`). |
 
 ## Socket.io Events

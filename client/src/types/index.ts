@@ -179,6 +179,7 @@ export interface PublicBombState {
 export interface PublicBluffOption {
   id: string;
   text: string;
+  isOwn?: boolean;
   isTruth?: boolean;
   authorIds?: string[];
   voterIds?: string[];

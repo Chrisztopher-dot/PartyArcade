@@ -75,9 +75,9 @@ export function Leaderboard({
           <h2 className="font-display text-2xl font-bold text-white">{t.party.trivia.podiumTitle}</h2>
         </div>
 
-        <div className="flex items-end justify-center gap-3 sm:gap-5">
+        <div className="flex items-end justify-center gap-2 sm:gap-5">
           {top3.map((p, idx) => (
-            <div key={p.id} className="flex w-24 flex-col items-center sm:w-28">
+            <div key={p.id} className="flex min-w-0 flex-1 max-w-28 flex-col items-center">
               {idx === 0 && (
                 <Crown className={`mb-1 h-6 w-6 text-arcade-gold ${reducedMotion ? '' : 'animate-bounce'}`} />
               )}

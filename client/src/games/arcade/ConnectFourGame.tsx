@@ -101,8 +101,17 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
       const ai = await computeConnectFourAiMove(afterHuman.board, depth, 2);
       if (gameGenRef.current !== activeGen) return;
       setAiStats(ai);
-      if (ai.col >= 0) {
-        applyMove(afterHuman.board, ai.col, 2);
+      const applied = ai.col >= 0 ? applyMove(afterHuman.board, ai.col, 2) : null;
+      if (!applied) {
+        // Recover cleanly if AI returned an invalid column so turn never soft-locks
+        const fallbackCol = Array.from({ length: C4_COLS }, (_, i) => i).find(
+          (colIdx) => afterHuman.board[0][colIdx] === 0
+        );
+        if (fallbackCol !== undefined) {
+          applyMove(afterHuman.board, fallbackCol, 2);
+        } else {
+          setIsDraw(true);
+        }
       }
       setThinking(false);
     }, 60);

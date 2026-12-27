@@ -1,9 +1,13 @@
 import { z } from 'zod';
 
-/** Strip ASCII control chars, collapse whitespace, trim, and cap length. */
+/** Strip ASCII control chars & Unicode BiDi/zero-width spoofing chars, collapse whitespace, trim, and cap length. */
 export function sanitizeText(input: string, maxLength: number): string {
-  // eslint-disable-next-line no-control-regex
-  return input.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+  return input
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
 }
 
 export const LanguageSchema = z.enum(['sv', 'en']);
@@ -31,7 +35,11 @@ export const PlayerNameSchema = z
   .transform((s) => sanitizeText(s, 18))
   .refine((s) => s.length >= 1 && s.length <= 18, 'Name must be between 1 and 18 characters');
 
-export const AvatarSchema = z.string().min(1).max(8).default('🎮');
+export const AvatarSchema = z
+  .string()
+  .transform((s) => sanitizeText(s, 8))
+  .refine((s) => s.length >= 1 && s.length <= 8, 'Invalid avatar')
+  .default('🎮');
 
 export const CreateRoomSchema = z.object({
   playerName: PlayerNameSchema,
@@ -111,7 +119,7 @@ export const BombSubmitSchema = z.object({
   word: z
     .string()
     .transform((s) => sanitizeText(s, 32))
-    .refine((s) => s.length >= 2 && s.length <= 28, 'Word must be between 2 and 28 characters'),
+    .refine((s) => s.length >= 1 && s.length <= 28, 'Word must be between 1 and 28 characters'),
 });
 
 export const BluffSubmitSchema = z.object({
@@ -129,6 +137,11 @@ export const BluffVoteSchema = z.object({
 
 export const RoomActionSchema = z.object({
   roomCode: RoomCodeSchema,
+});
+
+export const ImposterStartVotingSchema = z.object({
+  roomCode: RoomCodeSchema,
+  force: z.boolean().optional(),
 });
 
 export const KickPlayerSchema = z.object({
@@ -196,7 +209,7 @@ export const GeneratePackSchema = z.object({
   language: LanguageSchema.default('en'),
   kind: z.enum(['trivia', 'imposter', 'draw']).default('draw'),
   amount: z.coerce.number().int().min(3).max(20).default(10),
-  roomCode: RoomCodeSchema.optional(),
+  roomCode: RoomCodeSchema,
   ...HostAuthFields,
 });
 
@@ -248,9 +261,19 @@ export const SharePackSchema = z
     questions: z.array(SharedTriviaQuestionSchema).max(20).optional(),
   })
   .refine(
-    (data) => (data.words && data.words.length > 0) || (data.questions && data.questions.length > 0),
-    'Pack must include at least one word or trivia question'
+    (data) =>
+      data.kind === 'trivia'
+        ? Boolean(data.questions && data.questions.length > 0)
+        : Boolean(data.words && data.words.length > 0),
+    'Pack must include matching words or trivia questions for its kind'
   );
+
+export const CreateSharePackRequestSchema = SharePackSchema.and(
+  z.object({
+    roomCode: RoomCodeSchema,
+    ...HostAuthFields,
+  })
+);
 
 export const ApplySharedPackSchema = z.object({
   roomCode: RoomCodeSchema,

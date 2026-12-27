@@ -46,7 +46,7 @@ export const BLUFF_PROMPTS: Record<Language, BluffPrompt[]> = {
     {
       id: 'bluff-sv-8',
       question: 'Vilken udda sport har faktiskt ett officiellt världsmästerskap som arrangeras varje år i Finland?',
-      truth: 'Kärringkånk (bära sin partner)',
+      truth: 'Kärringkånk',
     },
     {
       id: 'bluff-sv-9',
@@ -56,7 +56,7 @@ export const BLUFF_PROMPTS: Record<Language, BluffPrompt[]> = {
     {
       id: 'bluff-sv-10',
       question: 'Vilken grönsak räknas botaniskt sett som ett bär?',
-      truth: 'Gurka (och banan!)',
+      truth: 'Gurka',
     },
     {
       id: 'bluff-sv-11',
@@ -76,7 +76,7 @@ export const BLUFF_PROMPTS: Record<Language, BluffPrompt[]> = {
     {
       id: 'bluff-sv-14',
       question: 'Vad kallas plastbiten eller metallbiten längst ut på ett skosnöre?',
-      truth: 'Skosnöreshylsa (aglet)',
+      truth: 'Skosnöreshylsa',
     },
     {
       id: 'bluff-sv-15',
@@ -169,4 +169,16 @@ export function normalizeBluffAnswer(raw: string): string {
     .toLowerCase()
     .replace(/[.,!?;:"'()[\]{}]/g, '')
     .replace(/\s+/g, ' ');
+}
+
+/** Normalized grouping/truth-matching key that also strips leading EN/SV articles. */
+export function normalizeBluffKey(raw: string): string {
+  const norm = normalizeBluffAnswer(raw);
+  return norm.replace(/^(?:a|an|the|en|ett)\s+/i, '').trim();
+}
+
+export function isBluffTruthMatch(rawGuess: string, rawTruth: string): boolean {
+  const g = normalizeBluffKey(rawGuess);
+  const t = normalizeBluffKey(rawTruth);
+  return g.length > 0 && g === t;
 }

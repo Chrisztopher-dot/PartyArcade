@@ -55,15 +55,26 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
-resource "aws_lb" "app" {
-  count              = var.enable_alb_tls ? 1 : 0
-  name               = "${var.project_name}-${var.environment}-alb"
-  load_balancer_type = "application"
-  internal           = false
-  security_groups    = [aws_security_group.alb_sg[0].id]
-  subnets            = [aws_subnet.public.id, aws_subnet.public_b[0].id]
+resource "aws_security_group_rule" "app_http_from_alb" {
+  count                    = var.enable_alb_tls ? 1 : 0
+  type                     = "ingress"
+  description              = "Allow HTTP strictly from ALB security group when ALB TLS is enabled"
+  from_port                = 80
+  to_port                  = 80
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.alb_sg[0].id
+  security_group_id        = aws_security_group.app_sg.id
+}
 
+resource "aws_lb" "app" {
+  count                      = var.enable_alb_tls ? 1 : 0
+  name                       = "${var.project_name}-${var.environment}-alb"
+  load_balancer_type         = "application"
+  internal                   = false
+  security_groups            = [aws_security_group.alb_sg[0].id]
+  subnets                    = [aws_subnet.public.id, aws_subnet.public_b[0].id]
   drop_invalid_header_fields = true
+  enable_deletion_protection = var.environment == "prod"
 }
 
 resource "aws_lb_target_group" "app" {

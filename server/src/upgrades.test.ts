@@ -114,7 +114,13 @@ describe('Reaction Duel latency fairness & Connect Four server helpers', () => {
       }).success
     ).toBe(true);
     expect(
-      GeneratePackSchema.safeParse({ topic: '90s Movies', language: 'en', kind: 'trivia', amount: 6 }).success
+      GeneratePackSchema.safeParse({
+        topic: '90s Movies',
+        language: 'en',
+        kind: 'trivia',
+        amount: 6,
+        roomCode: 'ABCD',
+      }).success
     ).toBe(true);
   });
 });

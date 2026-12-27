@@ -21,6 +21,7 @@ import {
 } from '../../utils/challengeReplay';
 import { getTodayKey, hashSeed } from '../../utils/dailySeed';
 import { build2048ShareText } from '../../utils/shareText';
+import { copyText } from '../../utils/clipboard';
 import { soundManager } from '../../utils/soundManager';
 import { getStreak, readJson, recordDailyCompletion, writeJson } from '../../utils/storage';
 
@@ -70,6 +71,14 @@ export function Game2048() {
   const [gameOver, setGameOver] = useState(false);
   const [prevSnapshot, setPrevSnapshot] = useState<{ grid: Grid; score: number; moves: number } | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const gridRef = useRef<Grid>(grid);
+  const scoreRef = useRef<number>(score);
+  const movesRef = useRef<number>(moves);
+  const bestRef = useRef<number>(best);
+  gridRef.current = grid;
+  scoreRef.current = score;
+  movesRef.current = moves;
+  bestRef.current = best;
 
   const startNewGame = useCallback((isDaily: boolean) => {
     setDailyMode(isDaily);
@@ -79,7 +88,11 @@ export function Game2048() {
     setDailyGhost(existingGhost);
     setGhostTarget(isDaily && existingGhost ? existingGhost.score : null);
     const seed = isDaily ? hashSeed(`2048:${seedStr}`) : undefined;
-    setGrid(init2048Board(seed));
+    const freshGrid = init2048Board(seed);
+    gridRef.current = freshGrid;
+    scoreRef.current = 0;
+    movesRef.current = 0;
+    setGrid(freshGrid);
     setScore(0);
     setMoves(0);
     setPrevSnapshot(null);
@@ -100,90 +113,99 @@ export function Game2048() {
       meta: { maxTile: Math.max(getMaxTile(grid), dailyGhost?.meta.maxTile ?? 0), moves },
       savedAt: Date.now(),
     });
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyText(url);
+    if (ok) {
       setChallengeCopied(true);
       soundManager.correct();
       window.setTimeout(() => setChallengeCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
   const handleUndo = useCallback(() => {
-    if (!prevSnapshot) return;
+    if (!prevSnapshot || (won && !keepPlaying)) return;
+    gridRef.current = prevSnapshot.grid;
+    scoreRef.current = prevSnapshot.score;
+    movesRef.current = prevSnapshot.moves;
     setGrid(prevSnapshot.grid);
     setScore(prevSnapshot.score);
     setMoves(prevSnapshot.moves);
     setPrevSnapshot(null);
     setGameOver(false);
+    if (getMaxTile(prevSnapshot.grid) < 2048) {
+      setWon(false);
+    }
     soundManager.click();
-  }, [prevSnapshot]);
+  }, [keepPlaying, prevSnapshot, won]);
 
   const handleMove = useCallback(
     (dir: Direction) => {
       if (gameOver || (won && !keepPlaying)) return;
 
-      setGrid((prev) => {
-        const result = move2048(prev, dir);
-        if (!result.moved) return prev;
+      const prevGrid = gridRef.current;
+      const result = move2048(prevGrid, dir);
+      if (!result.moved) return;
 
-        setPrevSnapshot({ grid: prev, score, moves });
-        const nextGrid = addRandomTile(result.grid);
-        const maxTile = getMaxTile(nextGrid);
+      const prevScore = scoreRef.current;
+      const prevMoves = movesRef.current;
+      const nextGrid = addRandomTile(result.grid);
+      const nextScore = prevScore + result.gained;
+      const nextMoves = prevMoves + 1;
+      const maxTile = getMaxTile(nextGrid);
 
-        if (result.merged) soundManager.merge();
-        else soundManager.click();
+      gridRef.current = nextGrid;
+      scoreRef.current = nextScore;
+      movesRef.current = nextMoves;
 
-        setMoves((m) => m + 1);
-        setScore((s) => {
-          const nextScore = s + result.gained;
-          setBest((prevBest) => {
-            if (nextScore > prevBest) {
-              writeJson(BEST_KEY, nextScore);
-              return nextScore;
-            }
-            return prevBest;
-          });
-          return nextScore;
+      setPrevSnapshot({ grid: prevGrid, score: prevScore, moves: prevMoves });
+      setGrid(nextGrid);
+      setScore(nextScore);
+      setMoves(nextMoves);
+
+      if (result.merged) soundManager.merge();
+      else soundManager.click();
+
+      if (nextScore > bestRef.current) {
+        bestRef.current = nextScore;
+        setBest(nextScore);
+        writeJson(BEST_KEY, nextScore);
+      }
+
+      if (maxTile >= 256) {
+        unlockAchievement('tile_master');
+      }
+      if (dailyMode && maxTile >= 128) {
+        const updated = recordDailyCompletion(DAILY_STREAK_KEY);
+        setStreak(updated);
+        unlockAchievement('daily_streaker');
+      }
+      if (dailyMode) {
+        const res = saveDailyGhostIfBest({
+          game: '2048',
+          seed: challengeSeed,
+          score: nextScore,
+          dateKey: challengeSeed,
+          meta: { maxTile, moves: nextMoves },
+          savedAt: Date.now(),
         });
-
-        if (maxTile >= 256) {
-          unlockAchievement('tile_master');
-        }
-        if (dailyMode && maxTile >= 128) {
-          const updated = recordDailyCompletion(DAILY_STREAK_KEY);
-          setStreak(updated);
-          unlockAchievement('daily_streaker');
-        }
-        if (dailyMode) {
-          const res = saveDailyGhostIfBest({
-            game: '2048',
-            seed: challengeSeed,
-            score: score + result.gained,
-            dateKey: challengeSeed,
-            meta: { maxTile, moves: moves + 1 },
-            savedAt: Date.now(),
-          });
-          if (res.saved) setDailyGhost(res.best);
-        }
-        if (maxTile >= 2048 && !won) {
-          setWon(true);
-          soundManager.fanfare();
-        }
-        if (!canMove2048(nextGrid)) {
-          setGameOver(true);
-          soundManager.wrong();
-        }
-
-        return nextGrid;
-      });
+        if (res.saved) setDailyGhost(res.best);
+      }
+      if (maxTile >= 2048 && !won) {
+        setWon(true);
+        soundManager.fanfare();
+      }
+      if (!canMove2048(nextGrid)) {
+        setGameOver(true);
+        soundManager.wrong();
+      }
     },
-    [challengeSeed, dailyMode, gameOver, keepPlaying, moves, score, won]
+    [challengeSeed, dailyMode, gameOver, keepPlaying, won]
   );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -328,7 +350,7 @@ export function Game2048() {
         {(gameOver || (won && !keepPlaying)) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/85 p-6 text-center backdrop-blur-sm animate-popIn">
             <p className="font-display text-3xl font-bold text-white">
-              {won ? t.arcade.g2048.youWon : t.arcade.g2048.gameOver}
+              {gameOver ? t.arcade.g2048.gameOver : t.arcade.g2048.youWon}
             </p>
             <p className="mt-1 font-mono text-lg text-arcade-blue">
               {t.app.score}: {score} · {t.arcade.g2048.moves}: {moves}

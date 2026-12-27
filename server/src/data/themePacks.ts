@@ -677,11 +677,20 @@ export function buildLocalPresetPack(params: {
   if (params.kind === 'trivia') {
     const base = pack.trivia[params.language];
     const limit = Math.max(1, Math.min(params.amount, base.length));
-    const questions: TriviaQuestion[] = base.slice(0, limit).map((q, idx) => ({
-      ...q,
-      id: `preset-${pack.id}-${idx}`,
-      source: 'local',
-    }));
+    const questions: TriviaQuestion[] = base.slice(0, limit).map((q, idx) => {
+      const indexed = q.options.map((text, i) => ({ text, isCorrect: i === q.correctIndex }));
+      for (let i = indexed.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+      }
+      return {
+        ...q,
+        options: indexed.map((item) => item.text),
+        correctIndex: indexed.findIndex((item) => item.isCorrect),
+        id: `preset-${pack.id}-${idx}`,
+        source: 'local',
+      };
+    });
     return { topic, questions };
   }
 

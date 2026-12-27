@@ -1,6 +1,7 @@
 import { Check, Share2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/LanguageContext';
+import { copyText } from '../utils/clipboard';
 import { soundManager } from '../utils/soundManager';
 
 interface ShareButtonProps {
@@ -11,23 +12,24 @@ interface ShareButtonProps {
 export function ShareButton({ getText, className = '' }: ShareButtonProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleCopy = async () => {
-    const text = getText();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Fallback for restricted clipboard contexts
-      const el = document.createElement('textarea');
-      el.value = text;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      el.remove();
-    }
+    const ok = await copyText(getText());
+    if (!ok) return;
     soundManager.click();
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setCopied(false);
+    }, 1800);
   };
 
   return (

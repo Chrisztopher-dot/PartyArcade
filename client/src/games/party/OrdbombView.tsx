@@ -47,13 +47,16 @@ export function OrdbombView({
   const roundWinner = game.winnerId ? room.players.find((p) => p.id === game.winnerId) : null;
   const isMyTurn = game.stage === 'playing' && game.currentHolderId === playerId && !isTvHost && !isSpectator;
 
-  // Focus input immediately when bomb lands on this player
+  // Focus input immediately when bomb lands on this player; clear draft/feedback on turn/round/stage change
   useEffect(() => {
-    if (isMyTurn) {
-      setFeedback(null);
-      window.setTimeout(() => inputRef.current?.focus(), 40);
+    setFeedback(null);
+    if (!isMyTurn) {
+      setWord('');
+      return;
     }
-  }, [isMyTurn, game.combo]);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
+    return () => window.clearTimeout(timer);
+  }, [isMyTurn, game.combo, game.round, game.stage]);
 
   // Host-only ticking bomb cue whose cadence accelerates with qualitative fuse heat
   useEffect(() => {

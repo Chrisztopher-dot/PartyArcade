@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useHostCountdownTick } from '../../hooks/useHostCountdownTick';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { useI18n } from '../../i18n/LanguageContext';
+import { getTranslation, useI18n } from '../../i18n/LanguageContext';
 import type { PublicBluffState, PublicRoomState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
 import { speechManager } from '../../utils/speechManager';
@@ -76,10 +76,11 @@ export function BluffView({
       const key = `br:${game.round}:${game.truth}`;
       if (lastSpokenRef.current !== key) {
         lastSpokenRef.current = key;
-        speechManager.speak(`${t.party.bluff.truthBadge}: ${game.truth}`, room.settings.language);
+        const roomT = getTranslation(room.settings.language);
+        speechManager.speak(`${roomT.party.bluff.truthBadge}: ${game.truth}`, room.settings.language);
       }
     }
-  }, [isTvHost, game.stage, game.round, game.question, game.truth, room.settings.language, t.party.bluff.truthBadge]);
+  }, [isTvHost, game.stage, game.round, game.question, game.truth, room.settings.language]);
 
   useEffect(() => {
     if (!isHost || game.stage !== 'reveal') return;
@@ -262,8 +263,9 @@ export function BluffView({
             {game.options.map((opt) => {
               const selected = game.myVoteOptionId === opt.id;
               const isOwnText =
-                Boolean(game.mySubmission) &&
-                opt.text.trim().toLowerCase() === game.mySubmission?.trim().toLowerCase();
+                opt.isOwn ??
+                (Boolean(game.mySubmission) &&
+                  opt.text.trim().toLowerCase() === game.mySubmission?.trim().toLowerCase());
               const disabled = isTvHost || isSpectator || hasVoted || busy || isOwnText;
               return (
                 <button

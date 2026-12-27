@@ -1,5 +1,5 @@
 import { Calendar, Delete, Flame, RotateCcw, Trophy } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShareButton } from '../../components/ShareButton';
 import { KEYBOARD_ROWS, WORDLE_WORDS } from '../../data/wordleWords';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -88,49 +88,84 @@ export function WordleGame() {
   const [stats, setStats] = useState<WordleStats>(() => readJson(statsKey(language), { played: 0, wins: 0 }));
   const [streak, setStreak] = useState(() => getStreak(streakKey(language)));
   const [keyStatuses, setKeyStatuses] = useState<Record<string, LetterStatus>>({});
+  const toastTimerRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+  const hasProgressRef = useRef(false);
+  const initializedRef = useRef(false);
+  hasProgressRef.current = guesses.length > 0 || currentGuess.length > 0;
 
-  const resetGame = useCallback((lang: Language, isDaily: boolean) => {
-    setDictLang(lang);
-    setDailyMode(isDaily);
-    setStats(readJson(statsKey(lang), { played: 0, wins: 0 }));
-    setStreak(getStreak(streakKey(lang)));
-    setToast(null);
-    setCurrentGuess('');
-    setKeyStatuses({});
-
-    if (isDaily) {
-      const word = pickDailyWord(lang);
-      setTarget(word);
-      const saved = readJson<{ guesses: string[]; status: 'playing' | 'won' | 'lost' } | null>(
-        dailyDoneWordKey(lang),
-        null
-      );
-      if (saved) {
-        setGuesses(saved.guesses);
-        setStatus(saved.status);
-        let kb: Record<string, LetterStatus> = {};
-        for (const g of saved.guesses) {
-          kb = mergeKeyboardStatuses(kb, g, evaluateWordGuess(g, word));
-        }
-        setKeyStatuses(kb);
-        return;
-      }
-    } else {
-      setTarget(pickUnseenWord(lang));
+  const clearUiTimers = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
-
-    setGuesses([]);
-    setStatus('playing');
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = null;
+    }
   }, []);
 
-  useEffect(() => {
-    resetGame(language, true);
-  }, [language, resetGame]);
+  useEffect(() => () => clearUiTimers(), [clearUiTimers]);
 
-  const showToast = (msg: string) => {
+  const resetGame = useCallback(
+    (lang: Language, isDaily: boolean) => {
+      clearUiTimers();
+      setDictLang(lang);
+      setDailyMode(isDaily);
+      setStats(readJson(statsKey(lang), { played: 0, wins: 0 }));
+      setStreak(getStreak(streakKey(lang)));
+      setToast(null);
+      setShake(false);
+      setCurrentGuess('');
+      setKeyStatuses({});
+
+      if (isDaily) {
+        const word = pickDailyWord(lang);
+        setTarget(word);
+        const saved = readJson<{ guesses: string[]; status: 'playing' | 'won' | 'lost' } | null>(
+          dailyDoneWordKey(lang),
+          null
+        );
+        if (saved) {
+          setGuesses(saved.guesses);
+          setStatus(saved.status);
+          let kb: Record<string, LetterStatus> = {};
+          for (const g of saved.guesses) {
+            kb = mergeKeyboardStatuses(kb, g, evaluateWordGuess(g, word));
+          }
+          setKeyStatuses(kb);
+          return;
+        }
+      } else {
+        setTarget(pickUnseenWord(lang));
+      }
+
+      setGuesses([]);
+      setStatus('playing');
+    },
+    [clearUiTimers]
+  );
+
+  useEffect(() => {
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      resetGame(language, true);
+      return;
+    }
+    // Avoid wiping an in-progress board when the user only switches UI language
+    if (!hasProgressRef.current) {
+      resetGame(language, dailyMode);
+    }
+  }, [dailyMode, language, resetGame]);
+
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 1600);
-  };
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 1600);
+  }, []);
 
   const submitGuess = useCallback(() => {
     if (status !== 'playing') return;
@@ -138,7 +173,11 @@ export function WordleGame() {
       setShake(true);
       soundManager.wrong();
       showToast(t.arcade.wordle.notEnoughLetters);
-      setTimeout(() => setShake(false), 380);
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => {
+        shakeTimerRef.current = null;
+        setShake(false);
+      }, 380);
       return;
     }
 
@@ -179,7 +218,7 @@ export function WordleGame() {
     } else {
       soundManager.pop();
     }
-  }, [currentGuess, dailyMode, dictLang, guesses, keyStatuses, stats, status, t.arcade.wordle.notEnoughLetters, target]);
+  }, [currentGuess, dailyMode, dictLang, guesses, keyStatuses, showToast, stats, status, t.arcade.wordle.notEnoughLetters, target]);
 
   const handleKey = useCallback(
     (key: string) => {
@@ -194,17 +233,22 @@ export function WordleGame() {
         return;
       }
       const allowedRegex = dictLang === 'sv' ? /^[A-ZÅÄÖ]$/ : /^[A-Z]$/;
-      if (allowedRegex.test(key) && currentGuess.length < WORD_LENGTH) {
-        setCurrentGuess((g) => g + key);
+      if (allowedRegex.test(key)) {
+        setCurrentGuess((g) => (g.length < WORD_LENGTH ? g + key : g));
         soundManager.click();
       }
     },
-    [currentGuess.length, dictLang, status, submitGuess]
+    [dictLang, status, submitGuess]
   );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Enter' && (tag === 'BUTTON' || tag === 'A')) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         handleKey('ENTER');
@@ -310,6 +354,7 @@ export function WordleGame() {
           return (
             <div
               key={rowIdx}
+              role="row"
               className={`grid grid-cols-5 gap-1.5 sm:gap-2 ${isCurrent && shake ? 'animate-shake' : ''}`}
             >
               {Array.from({ length: WORD_LENGTH }).map((_, colIdx) => {
@@ -318,6 +363,7 @@ export function WordleGame() {
                 return (
                   <div
                     key={colIdx}
+                    role="gridcell"
                     className={`flex aspect-square items-center justify-center rounded-xl border-2 font-display text-2xl font-bold uppercase transition-all ${statusTileClass(st)} ${
                       letter && !st ? 'border-arcade-blue/70 scale-[1.03]' : ''
                     }`}
@@ -387,7 +433,10 @@ export function WordleGame() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => handleKey(key)}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handleKey(key);
+                  }}
                   aria-label={
                     key === 'BACK'
                       ? t.arcade.wordle.backspace

@@ -17,51 +17,57 @@ interface WorkerRequest {
 }
 
 let cachedExports: WasmExports | null = null;
-let loadAttempted = false;
+let loadingPromise: Promise<WasmExports | null> | null = null;
 
 async function ensureWasm(): Promise<WasmExports | null> {
   if (cachedExports) return cachedExports;
-  if (loadAttempted) return null;
-  loadAttempted = true;
-  try {
-    const res = await fetch('/wasm/party_engine.wasm');
-    if (!res.ok) return null;
-    const bytes = await res.arrayBuffer();
-    const { instance } = await WebAssembly.instantiate(bytes);
-    const exports = instance.exports as unknown as WasmExports;
-    if (typeof exports.best_move !== 'function') return null;
-    cachedExports = exports;
-    return cachedExports;
-  } catch {
-    return null;
-  }
+  if (loadingPromise) return loadingPromise;
+  loadingPromise = (async () => {
+    try {
+      const res = await fetch('/wasm/party_engine.wasm');
+      if (!res.ok) return null;
+      const bytes = await res.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes);
+      const exports = instance.exports as unknown as WasmExports;
+      if (typeof exports.best_move !== 'function') return null;
+      cachedExports = exports;
+      return cachedExports;
+    } catch {
+      return null;
+    }
+  })();
+  return loadingPromise;
 }
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const { id, board, depth, aiPlayer } = event.data;
-  const start = performance.now();
-  const wasm = await ensureWasm();
+  try {
+    const start = performance.now();
+    const wasm = await ensureWasm();
 
-  if (!wasm) {
-    self.postMessage({ id, ok: false });
-    return;
-  }
+    if (!wasm) {
+      self.postMessage({ id, ok: false });
+      return;
+    }
 
-  wasm.reset_board();
-  for (let r = 0; r < 6; r++) {
-    for (let c = 0; c < 7; c++) {
-      if (board[r][c] !== 0) {
-        wasm.set_cell(r, c, board[r][c]);
+    wasm.reset_board();
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 7; c++) {
+        if (board[r][c] !== 0) {
+          wasm.set_cell(r, c, board[r][c]);
+        }
       }
     }
+    const col = wasm.best_move(depth, aiPlayer);
+    const nodes = wasm.get_last_nodes();
+    self.postMessage({
+      id,
+      ok: true,
+      col,
+      nodes,
+      timeMs: Math.round((performance.now() - start) * 10) / 10,
+    });
+  } catch {
+    self.postMessage({ id, ok: false });
   }
-  const col = wasm.best_move(depth, aiPlayer);
-  const nodes = wasm.get_last_nodes();
-  self.postMessage({
-    id,
-    ok: true,
-    col,
-    nodes,
-    timeMs: Math.round((performance.now() - start) * 10) / 10,
-  });
 };

@@ -43,7 +43,10 @@ const PATTERNS = [
   { name: 'GitHub Token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b/g },
   { name: 'OpenAI / LLM Secret Key', regex: /\bsk-[A-Za-z0-9_-]{24,}\b/g },
   { name: 'Slack Token', regex: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g },
-  { name: 'Hardcoded Redis Password URL', regex: /redis:\/\/[^:\s]+:[^@\s]{6,}@/g },
+  {
+    name: 'Hardcoded Redis Password URL',
+    regex: /rediss?:\/\/[^:\s]*:(?!\$\{|STRONG_PASSWORD|PLACEHOLDER)[^@\s]{6,}@(?!.*example\.com)/gi,
+  },
   { name: 'Google API Key', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { name: 'Unsafe VITE_* Secret Variable', regex: UNSAFE_VITE_ENV_REGEX },
 ];
@@ -71,7 +74,8 @@ function scanDir(dir) {
     }
 
     if (IGNORE_FILES.has(entry.name)) continue;
-    if (!/\.(ts|tsx|js|jsx|mjs|cjs|json|yml|yaml|tf|tfvars|md|conf|sh|env)$/.test(entry.name)) {
+    const isSpecialFile = entry.name === 'Dockerfile' || entry.name === 'Caddyfile';
+    if (!isSpecialFile && !/\.(ts|tsx|js|jsx|mjs|cjs|json|yml|yaml|tf|tfvars|md|conf|sh|env|rs|toml|html)$/.test(entry.name)) {
       continue;
     }
 

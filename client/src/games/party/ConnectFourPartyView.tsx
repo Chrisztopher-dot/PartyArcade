@@ -121,6 +121,14 @@ export function ConnectFourPartyView({
           )}
         </div>
       </div>
+
+      {isHost && (
+        <div className="flex justify-center pt-1">
+          <button type="button" onClick={onReturnToLobby} className="btn-ghost text-xs">
+            {t.app.returnToLobby}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -55,6 +55,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
+export function getTranslation(lang: Language): TranslationDict {
+  return DICTS[lang];
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
 export function useI18n(): LanguageContextValue {
   const ctx = useContext(LanguageContext);
   if (!ctx) throw new Error('useI18n must be used within LanguageProvider');

@@ -94,13 +94,24 @@ export function OthelloGame() {
             setThinking(false);
             return;
           }
-          const applied = applyOthelloMove(currentBoard, result.row, result.col, 2);
+          let applied = applyOthelloMove(currentBoard, result.row, result.col, 2);
+          let moveCoords: [number, number] = [result.row, result.col];
           if (!applied) {
+            const fallbackMoves = getLegalOthelloMoves(currentBoard, 2);
+            if (fallbackMoves.length > 0) {
+              moveCoords = [fallbackMoves[0].row, fallbackMoves[0].col];
+              applied = applyOthelloMove(currentBoard, moveCoords[0], moveCoords[1], 2);
+            }
+          }
+          if (!applied) {
+            const check = finishIfNoMoves(currentBoard, 1);
+            if (check.ended) setGameOver(true);
+            else setTurn(1);
             setThinking(false);
             return;
           }
           setBoard(applied.board);
-          setLastMove([result.row, result.col]);
+          setLastMove(moveCoords);
           soundManager.pop();
           const check = finishIfNoMoves(applied.board, 1);
           setPassNotice(check.passed);
@@ -259,7 +270,9 @@ export function OthelloGame() {
             <span className="text-amber-300">{t.arcade.othello.thinking}</span>
           ) : (
             <span>
-              {passNotice ? `${passNotice === 1 ? t.arcade.othello.p1 : t.arcade.othello.p2} ${t.arcade.othello.passed} · ` : ''}
+              {passNotice
+                ? `${passNotice === 1 ? t.arcade.othello.p1 : mode === 'ai' ? t.arcade.othello.ai : t.arcade.othello.p2} ${t.arcade.othello.passed} · `
+                : ''}
               {turn === 1 ? t.arcade.othello.turnP1 : mode === 'ai' ? t.arcade.othello.turnAi : t.arcade.othello.turnP2}
             </span>
           )}
@@ -282,50 +295,52 @@ export function OthelloGame() {
         <div
           role="grid"
           aria-label={t.arcade.othello.title}
-          className="grid grid-cols-8 gap-1 sm:gap-1.5"
+          className="space-y-1 sm:space-y-1.5"
         >
-          {board.map((row, r) =>
-            row.map((cell, c) => {
-              const flipCount = legalMap.get(`${r}:${c}`);
-              const isHint = showHints && flipCount !== undefined && !(mode === 'ai' && turn === 2);
-              const isLast = lastMove && lastMove[0] === r && lastMove[1] === c;
-              const disabled = gameOver || thinking || flipCount === undefined || (mode === 'ai' && turn === 2);
+          {board.map((row, r) => (
+            <div key={r} role="row" className="grid grid-cols-8 gap-1 sm:gap-1.5">
+              {row.map((cell, c) => {
+                const flipCount = legalMap.get(`${r}:${c}`);
+                const isHint = showHints && flipCount !== undefined && !(mode === 'ai' && turn === 2);
+                const isLast = lastMove && lastMove[0] === r && lastMove[1] === c;
+                const disabled = gameOver || thinking || flipCount === undefined || (mode === 'ai' && turn === 2);
 
-              return (
-                <button
-                  key={`${r}-${c}`}
-                  type="button"
-                  role="gridcell"
-                  disabled={disabled}
-                  onClick={() => handleCellClick(r, c)}
-                  aria-label={`${t.arcade.othello.cellLabel} ${r + 1},${c + 1}${cell === 1 ? ' ●' : cell === 2 ? ' ◆' : isHint ? ` (+${flipCount})` : ''}`}
-                  className={`relative flex aspect-square items-center justify-center rounded-lg border transition-all ${
-                    isLast
-                      ? 'border-arcade-gold bg-emerald-800/80'
-                      : isHint
-                        ? 'border-arcade-neon/60 bg-emerald-900/90 hover:bg-emerald-800 cursor-pointer'
-                        : 'border-emerald-700/40 bg-emerald-900/65'
-                  } disabled:cursor-default`}
-                >
-                  {cell === 1 && (
-                    <span className="flex h-[78%] w-[78%] items-center justify-center rounded-full border-2 border-white/80 bg-arcade-blue text-[10px] font-bold text-slate-950 shadow-glowBlue sm:text-xs">
-                      ●
-                    </span>
-                  )}
-                  {cell === 2 && (
-                    <span className="flex h-[78%] w-[78%] items-center justify-center rounded-full border-2 border-white/80 bg-arcade-coral text-[10px] font-bold text-slate-950 shadow-glowCoral sm:text-xs">
-                      ◆
-                    </span>
-                  )}
-                  {cell === 0 && isHint && (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-arcade-neon/25 font-mono text-[10px] font-bold text-arcade-neon">
-                      {flipCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
+                return (
+                  <div key={`${r}-${c}`} role="gridcell">
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleCellClick(r, c)}
+                      aria-label={`${t.arcade.othello.cellLabel} ${r + 1},${c + 1}${cell === 1 ? ' ●' : cell === 2 ? ' ◆' : isHint ? ` (+${flipCount})` : ''}`}
+                      className={`relative flex aspect-square w-full items-center justify-center rounded-lg border transition-all ${
+                        isLast
+                          ? 'border-arcade-gold bg-emerald-800/80'
+                          : isHint
+                            ? 'border-arcade-neon/60 bg-emerald-900/90 hover:bg-emerald-800 cursor-pointer'
+                            : 'border-emerald-700/40 bg-emerald-900/65'
+                      } disabled:cursor-default`}
+                    >
+                      {cell === 1 && (
+                        <span className="flex h-[78%] w-[78%] items-center justify-center rounded-full border-2 border-white/80 bg-arcade-blue text-[10px] font-bold text-slate-950 shadow-glowBlue sm:text-xs">
+                          ●
+                        </span>
+                      )}
+                      {cell === 2 && (
+                        <span className="flex h-[78%] w-[78%] items-center justify-center rounded-full border-2 border-white/80 bg-arcade-coral text-[10px] font-bold text-slate-950 shadow-glowCoral sm:text-xs">
+                          ◆
+                        </span>
+                      )}
+                      {cell === 0 && isHint && (
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-arcade-neon/25 font-mono text-[10px] font-bold text-arcade-neon">
+                          {flipCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
 

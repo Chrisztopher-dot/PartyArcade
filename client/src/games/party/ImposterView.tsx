@@ -14,7 +14,7 @@ interface ImposterViewProps {
   playerId: string;
   isTvHost: boolean;
   serverTimeOffsetMs: number;
-  onReadyToVote: () => void;
+  onReadyToVote: (force?: boolean) => void;
   onVote: (targetId: string) => void;
   onSkipRound: () => void;
   onReturnToLobby: () => void;
@@ -62,6 +62,13 @@ export function ImposterView({
     }
   }, [game.imposterId, game.imposterIds, game.imposterWon, game.stage, isSpectator, isTvHost, playerId]);
 
+  useEffect(() => {
+    if (!isHost) return;
+    return () => {
+      soundManager.cancelShowCues();
+    };
+  }, [isHost]);
+
   const revealedImposterIds = game.imposterIds?.length ? game.imposterIds : game.imposterId ? [game.imposterId] : [];
   const imposterPlayers = contestants.filter((p) => revealedImposterIds.includes(p.id));
   const eliminatedPlayer = game.eliminatedId ? room.players.find((p) => p.id === game.eliminatedId) : null;
@@ -96,6 +103,11 @@ export function ImposterView({
           }`}
           aria-live="polite"
         >
+          {game.stage === 'reveal' && (
+            <p className="mb-3 text-xs font-bold uppercase tracking-widest text-arcade-gold">
+              {t.party.imposter.roleReveal}
+            </p>
+          )}
           {isTvHost || isSpectator ? (
             <div className="flex flex-col items-center gap-2">
               <EyeOff className="h-8 w-8 text-slate-400" />
@@ -146,7 +158,7 @@ export function ImposterView({
             <button
               onClick={() => {
                 soundManager.click();
-                onReadyToVote();
+                onReadyToVote(false);
               }}
               disabled={game.readyToVote.includes(playerId)}
               className="btn-coral"
@@ -160,7 +172,7 @@ export function ImposterView({
               <button
                 onClick={() => {
                   soundManager.click();
-                  onReadyToVote();
+                  onReadyToVote(true);
                 }}
                 className="btn-primary text-sm"
               >

@@ -87,12 +87,13 @@ export function ReflexGame() {
     setMaxCombo(0);
     setHits(0);
     setMisses(0);
+    setTarget(null);
     startTimeRef.current = Date.now();
-    spawnTarget(false);
   };
 
   useEffect(() => {
     if (phase !== 'playing') return;
+    spawnTarget(false);
     const id = window.setInterval(() => {
       const elapsed = (Date.now() - startTimeRef.current) / 1000;
       const remain = Math.max(0, GAME_DURATION - elapsed);
@@ -110,7 +111,7 @@ export function ReflexGame() {
       window.clearInterval(id);
       clearSpawnTimer();
     };
-  }, [phase]);
+  }, [phase, spawnTarget]);
 
   useEffect(() => {
     if (phase === 'done') {

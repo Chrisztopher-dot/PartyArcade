@@ -24,10 +24,10 @@
 
 ## Highlights & Engineering Decisions
 
-- **Off-Main-Thread AI (`Rust → WASM`):** Connect Four and Othello AIs run in a single zero-dependency **32 KB** WebAssembly module compiled from Rust inside dedicated Web Workers (`c4Worker.ts`, `othelloWorker.ts`) with stale-move cancellation and TypeScript fallback — keeping the UI at 60 FPS and working fully offline via PWA precaching.
-- **Horizontal Scaling & Atomic State (`Redis 8`):** Multi-instance Socket.io sync via Redis adapter, non-blocking `SCAN` operations, atomic Redis lists (`draw:strokes:<CODE>`) eliminating canvas race conditions, O(1) `draw:undo`, 7-day anti-repetition rotation, and distributed-ready `INCR`/`PEXPIRE` rate limiting.
-- **Defense in Depth:** Cryptographic 192-bit `sessionToken` verified with `crypto.timingSafeEqual` for hijack-resistant reconnects and host-authenticated pack REST endpoints (`verifyHostSession`), Zod fail-fast env/payload validation, strict CSP (with `'wasm-unsafe-eval'` strictly for local WASM) & SSRF guards, non-immutable PWA `sw.js` caching, `Cache-Control: no-store` on all dynamic API/health routes, secret scanning (`.gitleaks.toml` + `security:check`), and zero-secret Terraform state via AWS SSM Parameter Store.
-- **Production-Ready Infrastructure (`AWS / Terraform`):** VPC with public/private subnets, least-privilege Security Groups, hardened EC2 (IMDSv2, encrypted gp3, SSM Session Manager), optional ALB TLS 1.3 / Caddy automatic HTTPS overlay, CloudWatch alarms, and keyless AWS OIDC CD.
+- **Off-Main-Thread AI (`Rust → WASM`):** Connect Four and Othello AIs run in a single zero-dependency, zero-`unsafe` **32 KB** WebAssembly module compiled from Rust (Edition 2024) inside dedicated Web Workers (`c4Worker.ts`, `othelloWorker.ts`) with 8s crash/timeout recovery, stale-move cancellation, and TypeScript fallback — keeping the UI at 60 FPS and working fully offline via PWA precaching.
+- **Horizontal Scaling & Atomic State (`Redis 8`):** Multi-instance Socket.io sync via Redis adapter, per-room async mutex (`withRoomLock`), atomic `SET NX` room/share allocation, non-blocking `SCAN` operations, atomic Redis lists (`draw:strokes:<CODE>`) eliminating canvas race conditions, O(1) `draw:undo`, 7-day anti-repetition rotation, and distributed-ready `INCR`/`PEXPIRE` rate limiting.
+- **Defense in Depth:** Cryptographic 192-bit `sessionToken` verified with `crypto.timingSafeEqual` for hijack-resistant reconnects and header-authenticated (`Authorization: Bearer` + `X-Player-Id`) pack REST endpoints (`verifyHostSession`), Socket.io WebSocket `allowRequest` origin enforcement, per-IP + per-socket rate limiting & connection caps, opaque Bluff option IDs (`opt-*`) & role-scoped `customWords` projection, Zod fail-fast env/payload validation with BiDi stripping, strict CSP (**zero `'unsafe-inline'` scripts**, `'wasm-unsafe-eval'` strictly for local WASM) on non-root `nginx/nginx-unprivileged` + matching Render headers, outbound SSRF/private-IP guards with `redirect: 'error'` and streaming response byte caps, configurable `TRUST_PROXY_HOPS`, non-immutable PWA `sw.js`, `Cache-Control: no-store` on dynamic API/health routes, secret scanning (`.gitleaks.toml` + `security:check`), and zero-secret Terraform state via AWS SSM Parameter Store.
+- **Production-Ready Infrastructure (`AWS / Terraform`):** VPC with public/private subnets, least-privilege Security Groups (EC2 closed to public 80/443 when ALB TLS is enabled; explicit egress rules), hardened EC2 (IMDSv2, encrypted gp3, SHA-256 verified Docker Compose bootstrap, SSM Session Manager), optional ALB post-quantum TLS 1.3 (`ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09`) / Caddy automatic HTTPS overlay, CloudWatch alarms, and environment-gated keyless AWS OIDC CD.
 - **Zero-Cost Media & Optional Observability:** Native Web Audio API synthesizer (`soundManager.ts`, including host-only TV Game Show cues) and browser Web Speech API (`speechManager.ts`) for Host/TV mode — plus optional zero-dependency Sentry envelope reporting (`SENTRY_DSN` / `VITE_SENTRY_DSN`) with PII/token/room-code scrubbing.
 
 ---
@@ -81,7 +81,7 @@ flowchart LR
     Client["React 19 + Vite PWA\n(TV Host / Mobile / Rust WASM)"]
     Wasm["Rust -> WebAssembly\n(Connect Four & Othello AI)"]
     Edge["HTTPS/TLS Edge\n(Caddy or AWS ALB TLS 1.3)"]
-    Nginx["Nginx Reverse Proxy\n(Static + CSP + /api + WS)"]
+    Nginx["Non-Root Nginx Proxy\n(Static + Strict CSP + /api + WS)"]
     Server["Node.js 26 + Express 5\nSocket.io Server"]
     Redis[("Redis 8\nRooms, Adapter, Cache & Rotation")]
     Trivia["Open Trivia DB API\n+ Optional Content Feed"]
@@ -127,7 +127,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 npm run security:check                                                     # Secret scan, VITE_* leak guard & .gitignore check
 npm run lint                                                               # ESLint (client, server, e2e)
 npm run typecheck                                                          # TypeScript strict typecheck
-npm test                                                                   # Vitest 5 unit tests (94 tests)
+npm test                                                                   # Vitest 5 unit tests (107 tests)
 cargo test --manifest-path wasm-engine/Cargo.toml                          # Rust AI unit tests (7 tests)
 npm run build                                                              # Production build (server + client PWA)
 npm run test:e2e                                                           # Playwright E2E (sync, Word Bomb/Bluff It, reconnect & responsive QA — 9 tests)
@@ -151,8 +151,9 @@ terraform validate
 ---
 
 <details>
-<summary><strong>Recent Releases (v1.10 – v1.13)</strong></summary>
+<summary><strong>Recent Releases (v1.10 – v1.14)</strong></summary>
 
+- **v1.14:** Full QA audit, bugfix pass, white-box security hardening & stack refresh — upgraded to TypeScript 6.0, Node 26 LTS, Redis 8, Rust Edition 2024 (zero-`unsafe` atomic WASM engine), and AWS ALB PQ TLS 1.3 (`ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09`); fixed 50+ backend/frontend/UI/a11y bugs (incl. React StrictMode double-scoring in 2048 & Snake, per-room async mutex, opaque Bluff option IDs, Draw active-stroke preservation & 4× faster flood fill, WAI-ARIA gridcell hierarchy); hardened WebSocket origin enforcement (`allowRequest`), per-IP rate limiting & connection caps, host-authenticated `POST /api/packs/generate` & `/share` via `Authorization: Bearer` headers + daily LLM cap, `customWords` secret projection, outbound SSRF/redirect/byte-cap guards, deep Sentry scrubbing, strict zero-`'unsafe-inline'` CSP on non-root `nginx/nginx-unprivileged`, Render security headers, strict ALB-only EC2 ingress, SHA-256 verified Compose install, and environment-gated OIDC CD (**107** JS/TS, **7** Rust, **9** E2E tests, **0** audit vulnerabilities).
 - **v1.13:** Full **EN (default) / SV** localization audit & hardening — English set as application/schema/HTML default, localized game names (**Word Bomb** / **Bluff It**), localized share text, error boundary, points/votes units & ARIA labels across all games, auto-clearing custom trivia/word packs on room language switch (`clearRoomCustomPacks`), and cleaned Word Puzzle (`wordleWords.ts`) & theme pack (`themePacks.ts`) word lists.
 - **v1.12:** Full QA audit, security scan & hardening — `Cache-Control: no-store` route ordering, `bomb`/`bluff` min-player guards, `verifyHostSession` auth on pack REST endpoints, Ordbomb survivor win fix + live `fuseHeat` timers, Nginx `'wasm-unsafe-eval'` CSP + non-immutable `sw.js`, PNG PWA icons, matching twin-panel **PartyBox (4×2)** & **Pocket Arcade (3×3)** home showcase with feature chips & compact neon badges, bottom achievement toast, symmetrical mobile `ReactionBar`, load-test rejection separation, 2 new E2E specs (**94** JS/TS, **7** Rust, **9** E2E), updated `home-desktop.png`, and clean `npm audit` (**0 vulnerabilities** across all deps) + static security scan.
 - **v1.11:** Host-only Game Show audio pack, **Ordbomb**, **Bluffa Rätt**, shareable custom packs (URL hash + 6-char Redis codes), **Othello Rust/WASM AI** (32 KB combined engine), Ghost Mode `?challenge=` replays, load test script, and mid-round reconnect E2E tests.

@@ -91,7 +91,7 @@ for (const vp of VIEWPORTS) {
 
       // Memory Match game
       await page.getByRole('button', { name: /Memory/i }).click();
-      await expect(page.getByRole('grid', { name: /Memory Match grid/i })).toBeVisible();
+      await expect(page.getByRole('grid', { name: /Memory-bräde|Memory Match grid/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:memory`);
       await page.getByRole('button', { name: 'Memorybricka 1', exact: true }).click();
       await page.getByRole('button', { name: 'Memorybricka 2', exact: true }).click();
@@ -99,9 +99,9 @@ for (const vp of VIEWPORTS) {
 
       // Connect Four (Rust/WASM AI) — scope to Pocket Arcade section since PartyBox also has Fyra i rad 1v1
       await page.getByTestId('pocket-arcade-section').getByRole('button', { name: /Fyra i rad/i }).click();
-      await expect(page.getByRole('application', { name: /Connect Four board/i })).toBeVisible();
+      await expect(page.getByRole('application', { name: /Fyra i rad-bräde|Connect Four board/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:connect-four`);
-      await page.getByRole('button', { name: 'Column 4' }).first().click();
+      await page.getByRole('button', { name: /Kolumn 4|Column 4/i }).first().click();
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
       // Othello / Reversi (Rust/WASM AI)
@@ -113,18 +113,18 @@ for (const vp of VIEWPORTS) {
 
       // Cyber Breaker (60 FPS Neon Canvas)
       await page.getByTestId('pocket-arcade-section').getByRole('button', { name: /Cyber Breaker/i }).click();
-      await expect(page.getByRole('application', { name: /Cyber Breaker game canvas/i })).toBeVisible();
+      await expect(page.getByRole('application', { name: /Cyber Breaker-spelyta|Cyber Breaker game canvas/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:breaker`);
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
       // Neon Snake & Minesweeper
       await page.getByRole('button', { name: /Neon Snake/i }).click();
-      await expect(page.getByRole('application', { name: /Neon Snake board/i })).toBeVisible();
+      await expect(page.getByRole('application', { name: /Neon Snake-bräde|Neon Snake board/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:snake`);
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 
       await page.getByRole('button', { name: /Minröj/i }).click();
-      await expect(page.getByRole('grid', { name: /Minesweeper grid/i })).toBeVisible();
+      await expect(page.getByRole('grid', { name: /Minröj-bräde|Minesweeper grid/i })).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:minesweeper`);
       await page.getByRole('button', { name: 'Start', exact: true }).first().click();
 

@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import { config } from './config.js';
 import { logger } from './logger.js';
 import { redisStore } from './redisClient.js';
+import { clearRoomCustomPacks } from './services/customPackService.js';
 import type {
   C4Cell,
   DrawStroke,
@@ -34,8 +36,8 @@ const PLAYER_COLORS = [
 ];
 const ROOM_PREFIX = 'room:';
 const DRAW_STROKES_PREFIX = 'draw:strokes:';
-const ROOM_TTL = Number(process.env.ROOM_TTL_SECONDS) || 7200;
 const MAX_DRAW_STROKES = 300;
+const MAX_ROOM_MEMBERS = 32;
 
 export const C4_ROWS = 6;
 export const C4_COLS = 7;
@@ -160,10 +162,17 @@ export function calculateDrawGuessPoints(
   return { guesserPoints, drawerPoints };
 }
 
-/** Pure case/accent-tolerant guess matcher (exported for unit tests). */
+/** Pure case/accent/hyphen-tolerant guess matcher (exported for unit tests). */
 export function isGuessMatch(guess: string, secretWord: string): boolean {
-  const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-  return normalize(guess) === normalize(secretWord);
+  const normalize = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ');
+  const g = normalize(guess);
+  const w = normalize(secretWord);
+  return g === w || g.replace(/\s+/g, '') === w.replace(/\s+/g, '');
 }
 
 /** Compute latency-adjusted Reaction Duel elapsed ms safely. */
@@ -180,7 +189,7 @@ export function resolveDuelElapsedMs(serverElapsedMs: number, clientElapsedMs?: 
 class RoomManager {
   async saveRoom(room: Room): Promise<void> {
     room.updatedAt = Date.now();
-    await redisStore.set(`${ROOM_PREFIX}${room.code}`, JSON.stringify(room), ROOM_TTL);
+    await redisStore.set(`${ROOM_PREFIX}${room.code}`, JSON.stringify(room), config.roomTtlSeconds);
   }
 
   async getRoom(code: string): Promise<Room | null> {
@@ -195,8 +204,11 @@ class RoomManager {
 
   async deleteRoom(code: string): Promise<void> {
     const upper = code.toUpperCase();
-    await redisStore.del(`${ROOM_PREFIX}${upper}`);
-    await redisStore.del(`${DRAW_STROKES_PREFIX}${upper}`);
+    await Promise.all([
+      redisStore.del(`${ROOM_PREFIX}${upper}`),
+      redisStore.del(`${DRAW_STROKES_PREFIX}${upper}`),
+      clearRoomCustomPacks(upper),
+    ]);
   }
 
   async countActiveRooms(): Promise<number> {
@@ -210,7 +222,7 @@ class RoomManager {
       `${DRAW_STROKES_PREFIX}${roomCode.toUpperCase()}`,
       JSON.stringify(stroke),
       MAX_DRAW_STROKES,
-      ROOM_TTL
+      config.roomTtlSeconds
     );
   }
 
@@ -249,13 +261,7 @@ class RoomManager {
     hostIsPlayer: boolean;
     selectedGame: GameType;
   }): Promise<{ room: Room; player: Player }> {
-    let code = generateRoomCode();
-    let attempts = 0;
-    while ((await this.getRoom(code)) && attempts < 20) {
-      code = generateRoomCode();
-      attempts++;
-    }
-
+    let code = '';
     const playerId = crypto.randomUUID();
     const sessionToken = generateSessionToken();
     const now = Date.now();
@@ -285,36 +291,53 @@ class RoomManager {
       },
     };
 
-    const room: Room = {
-      code,
-      hostPlayerId: playerId,
-      phase: 'lobby',
-      selectedGame: params.selectedGame,
-      settings: {
-        language: params.language,
-        hostIsPlayer: params.hostIsPlayer,
-        tournamentMode: false,
-        maxPlayers: 8,
-        triviaCategory: 'any',
-        triviaDifficulty: 'any',
-        triviaRounds: 6,
-        triviaSeconds: 15,
-        imposterDiscussSeconds: 90,
-        imposterCount: 1,
-        drawRoundsPerPlayer: 1,
-        drawSeconds: 60,
-        likelyRounds: 5,
-        bluffRounds: 5,
-        customWords: [],
-      },
-      players: [hostPlayer],
-      gamesPlayed: 0,
-      gameState: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    let room: Room | null = null;
+    for (let attempts = 0; attempts < 20; attempts++) {
+      const candidateCode = generateRoomCode();
+      const candidate: Room = {
+        code: candidateCode,
+        hostPlayerId: playerId,
+        phase: 'lobby',
+        selectedGame: params.selectedGame,
+        settings: {
+          language: params.language,
+          hostIsPlayer: params.hostIsPlayer,
+          tournamentMode: false,
+          maxPlayers: 8,
+          triviaCategory: 'any',
+          triviaDifficulty: 'any',
+          triviaRounds: 6,
+          triviaSeconds: 15,
+          imposterDiscussSeconds: 90,
+          imposterCount: 1,
+          drawRoundsPerPlayer: 1,
+          drawSeconds: 60,
+          likelyRounds: 5,
+          bluffRounds: 5,
+          customWords: [],
+        },
+        players: [hostPlayer],
+        gamesPlayed: 0,
+        gameState: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const reserved = await redisStore.setNx(
+        `${ROOM_PREFIX}${candidateCode}`,
+        JSON.stringify(candidate),
+        config.roomTtlSeconds
+      );
+      if (reserved) {
+        code = candidateCode;
+        room = candidate;
+        break;
+      }
+    }
 
-    await this.saveRoom(room);
+    if (!room) {
+      throw new Error('Could not allocate unique room code');
+    }
+
     logger.info(
       { roomCode: code, hostPlayerId: playerId, language: params.language, hostIsPlayer: params.hostIsPlayer },
       'Room created'
@@ -334,18 +357,24 @@ class RoomManager {
       return { error: 'ROOM_NOT_FOUND' };
     }
 
+    if (room.players.length >= MAX_ROOM_MEMBERS) {
+      return { error: 'ROOM_FULL' };
+    }
+
     const activePlayers = room.players.filter((p) => !p.isSpectator);
     const shouldBeSpectator =
       Boolean(params.asSpectator) ||
       room.phase !== 'lobby' ||
       activePlayers.length >= room.settings.maxPlayers;
+    const autoSpectator = !params.asSpectator && shouldBeSpectator;
 
     let finalName = params.playerName;
     const existingNames = new Set(room.players.map((p) => p.name.toLowerCase()));
     if (existingNames.has(finalName.toLowerCase())) {
+      const base = finalName.slice(0, 15).trim() || 'Player';
       let suffix = 2;
-      while (existingNames.has(`${finalName} ${suffix}`.toLowerCase())) suffix++;
-      finalName = `${finalName.slice(0, 15)} ${suffix}`;
+      while (existingNames.has(`${base} ${suffix}`.toLowerCase())) suffix++;
+      finalName = `${base} ${suffix}`;
     }
 
     const now = Date.now();
@@ -360,6 +389,7 @@ class RoomManager {
       connected: true,
       isHost: false,
       isSpectator: shouldBeSpectator,
+      ...(autoSpectator ? { autoSpectator: true } : {}),
       joinedAt: now,
       lastSeenAt: now,
       streak: 0,
@@ -404,7 +434,7 @@ class RoomManager {
     playerId: string,
     sessionToken: string,
     newSocketId: string
-  ): Promise<{ room: Room; player: Player } | null> {
+  ): Promise<{ room: Room; player: Player; previousSocketId: string } | null> {
     const room = await this.getRoom(roomCode);
     if (!room) return null;
 
@@ -416,26 +446,49 @@ class RoomManager {
       return null;
     }
 
+    const previousSocketId = player.socketId;
     player.socketId = newSocketId;
     player.connected = true;
     player.lastSeenAt = Date.now();
     await this.saveRoom(room);
     logger.info({ roomCode: room.code, playerId: player.id, isHost: player.isHost }, 'Player reconnected');
-    return { room, player };
+    return { room, player, previousSocketId };
   }
 
-  async markDisconnected(roomCode: string, socketId: string): Promise<{ room: Room; player: Player } | null> {
+  /** Promote late-joining auto-spectators into active player seats on return to lobby. */
+  promoteAutoSpectators(room: Room): void {
+    let activeCount = room.players.filter((p) => !p.isSpectator).length;
+    for (const p of room.players) {
+      if (p.isSpectator && p.autoSpectator && p.connected && activeCount < room.settings.maxPlayers) {
+        p.isSpectator = false;
+        p.autoSpectator = false;
+        activeCount += 1;
+      }
+    }
+  }
+
+  async markDisconnected(
+    roomCode: string,
+    socketId: string,
+    playerId?: string
+  ): Promise<{ room: Room; player: Player } | null> {
     const room = await this.getRoom(roomCode);
     if (!room) return null;
 
-    const player = room.players.find((p) => p.socketId === socketId);
-    if (!player) return null;
+    const matching = room.players.filter((p) =>
+      playerId ? p.id === playerId && p.socketId === socketId : p.socketId === socketId
+    );
+    if (matching.length === 0) return null;
 
-    player.connected = false;
-    player.lastSeenAt = Date.now();
+    const now = Date.now();
+    for (const p of matching) {
+      p.connected = false;
+      p.lastSeenAt = now;
+    }
+    const primary = matching[0];
     await this.saveRoom(room);
-    logger.info({ roomCode: room.code, playerId: player.id }, 'Player disconnected (session preserved for reconnect)');
-    return { room, player };
+    logger.info({ roomCode: room.code, playerId: primary.id }, 'Player disconnected (session preserved for reconnect)');
+    return { room, player: primary };
   }
 
   async migrateHostIfDisconnected(roomCode: string, expectedHostId: string): Promise<Room | null> {
@@ -444,12 +497,15 @@ class RoomManager {
     const currentHost = room.players.find((p) => p.id === expectedHostId);
     if (!currentHost || currentHost.connected) return null;
 
-    const nextHost = room.players.find((p) => p.connected && p.id !== expectedHostId);
+    const nextHost =
+      room.players.find((p) => p.connected && !p.isSpectator && p.id !== expectedHostId) ??
+      room.players.find((p) => p.connected && p.id !== expectedHostId);
     if (!nextHost) return null;
 
     currentHost.isHost = false;
     nextHost.isHost = true;
     room.hostPlayerId = nextHost.id;
+    room.settings.hostIsPlayer = !nextHost.isSpectator;
     await this.saveRoom(room);
     logger.info({ roomCode: room.code, oldHostId: expectedHostId, newHostId: nextHost.id }, 'Host migrated after disconnect grace period');
     return room;
@@ -477,9 +533,14 @@ class RoomManager {
     }
 
     if (room.hostPlayerId === playerId) {
-      const nextHost = room.players.find((p) => p.connected) ?? room.players[0];
+      const nextHost =
+        room.players.find((p) => p.connected && !p.isSpectator) ??
+        room.players.find((p) => p.connected) ??
+        room.players.find((p) => !p.isSpectator) ??
+        room.players[0];
       nextHost.isHost = true;
       room.hostPlayerId = nextHost.id;
+      room.settings.hostIsPlayer = !nextHost.isSpectator;
       logger.info({ roomCode: room.code, newHostId: nextHost.id }, 'Host migrated to next player');
     }
 
@@ -558,8 +619,10 @@ class RoomManager {
 
   /** Build a sanitized per-recipient view so secret info is never leaked. */
   toPublicRoomState(room: Room, viewerPlayerId: string, drawStrokesOverride?: DrawStroke[]): PublicRoomState {
+    const viewer = room.players.find((p) => p.id === viewerPlayerId);
     const isHostViewer = room.hostPlayerId === viewerPlayerId;
-    const hostTvMode = isHostViewer && !room.settings.hostIsPlayer;
+    const hostTvMode = isHostViewer && !room.settings.hostIsPlayer && Boolean(viewer?.isSpectator);
+    const isSpectatorViewer = Boolean(viewer?.isSpectator);
 
     let publicGame:
       | PublicTriviaState
@@ -616,8 +679,12 @@ class RoomManager {
           stage: gs.stage,
           round: gs.round,
           category: gs.category,
-          isImposter: hostTvMode ? false : isImposter,
-          secretWord: showResults ? gs.secretWord : hostTvMode || isImposter ? null : gs.secretWord,
+          isImposter: hostTvMode || isSpectatorViewer ? false : isImposter,
+          secretWord: showResults
+            ? gs.secretWord
+            : hostTvMode || isImposter || isSpectatorViewer
+              ? null
+              : gs.secretWord,
           imposterId: showResults ? gs.imposterId : null,
           imposterIds: showResults ? imposterIds : [],
           firstSpeakerId: gs.firstSpeakerId ?? null,
@@ -734,6 +801,7 @@ class RoomManager {
               : gs.options.map((opt) => ({
                   id: opt.id,
                   text: opt.text,
+                  isOwn: Boolean(viewerPlayerId && opt.authorIds.includes(viewerPlayerId)),
                   ...(showReveal
                     ? {
                         isTruth: opt.isTruth,
@@ -753,12 +821,16 @@ class RoomManager {
       }
     }
 
+    const canSeeCustomWords = viewerPlayerId === room.hostPlayerId && room.phase === 'lobby';
     return {
       code: room.code,
       hostPlayerId: room.hostPlayerId,
       phase: room.phase,
       selectedGame: room.selectedGame,
-      settings: room.settings,
+      settings: {
+        ...room.settings,
+        customWords: canSeeCustomWords ? room.settings.customWords : [],
+      },
       players: room.players.map(({ socketId: _ignoredSocket, sessionToken: _ignoredToken, ...rest }) => rest),
       gamesPlayed: room.gamesPlayed ?? 0,
       gameState: publicGame,

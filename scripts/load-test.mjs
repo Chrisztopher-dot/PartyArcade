@@ -14,6 +14,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { io } = require('socket.io-client');
 
+function parsePositiveInt(raw, fallback, min = 1) {
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? Math.max(min, n) : fallback;
+}
+
 function parseArgs(argv) {
   const opts = {
     url: process.env.LOAD_TEST_URL || 'http://localhost:3001',
@@ -24,9 +29,9 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--url' && argv[i + 1]) opts.url = argv[++i];
-    else if (arg === '--rooms' && argv[i + 1]) opts.rooms = Math.max(1, Number.parseInt(argv[++i], 10));
-    else if (arg === '--players' && argv[i + 1]) opts.players = Math.max(2, Number.parseInt(argv[++i], 10));
-    else if (arg === '--duration' && argv[i + 1]) opts.durationSec = Math.max(2, Number.parseInt(argv[++i], 10));
+    else if (arg === '--rooms' && argv[i + 1]) opts.rooms = parsePositiveInt(argv[++i], 50, 1);
+    else if (arg === '--players' && argv[i + 1]) opts.players = parsePositiveInt(argv[++i], 8, 2);
+    else if (arg === '--duration' && argv[i + 1]) opts.durationSec = parsePositiveInt(argv[++i], 8, 2);
   }
   return opts;
 }
@@ -60,17 +65,21 @@ function connectSocket(url) {
   });
 }
 
-function emitAck(socket, event, payload, stats, bucket, expectedErrors = []) {
+function emitAck(socket, event, payload, stats, bucket, expectedErrors = [], pendingTimers = null) {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const timer = setTimeout(() => {
+      pendingTimers?.delete(timer);
       stats.errors += 1;
       stats.timeouts += 1;
       resolve({ ok: false, error: 'ACK_TIMEOUT' });
     }, 8_000);
+    timer.unref();
+    pendingTimers?.add(timer);
 
     socket.emit(event, payload, (res) => {
       clearTimeout(timer);
+      pendingTimers?.delete(timer);
       const elapsed = performance.now() - t0;
       bucket.push(elapsed);
       if (!res || res.ok === false) {
@@ -104,9 +113,11 @@ async function run() {
     duelTaps: 0,
   };
   const roomCreateLat = [];
+  const startGameLat = [];
   const joinLat = [];
   const duelLat = [];
   const activeSockets = [];
+  const pendingTimers = new Set();
 
   const createRoomBatch = async (roomIdx) => {
     const isDrawRoom = roomIdx < half;
@@ -150,7 +161,7 @@ async function run() {
         }
       }
 
-      await emitAck(host, 'room:startGame', { roomCode, game }, stats, roomCreateLat);
+      await emitAck(host, 'room:startGame', { roomCode, game }, stats, startGameLat, [], pendingTimers);
       return { roomCode, game, members };
     } catch {
       stats.connectErrors += 1;
@@ -216,7 +227,8 @@ async function run() {
               { roomCode: room.roomCode },
               stats,
               duelLat,
-              ['ALREADY_ANSWERED', 'ROUND_CLOSED', 'RATE_LIMITED']
+              ['ALREADY_ANSWERED', 'ROUND_CLOSED', 'RATE_LIMITED', 'SPECTATOR'],
+              pendingTimers
             );
           }
         }
@@ -227,10 +239,29 @@ async function run() {
 
   await new Promise((r) => setTimeout(r, opts.durationSec * 1000));
   for (const iv of intervals) clearInterval(iv);
+  for (const t of pendingTimers) clearTimeout(t);
+  pendingTimers.clear();
+  // Cleanly leave rooms before disconnecting so server timers & rooms are released immediately
+  await Promise.allSettled(
+    rooms.flatMap((room) =>
+      room.members.map(
+        (m) =>
+          new Promise((resolve) => {
+            const done = setTimeout(resolve, 500);
+            done.unref();
+            m.socket.emit('room:leave', { roomCode: room.roomCode }, () => {
+              clearTimeout(done);
+              resolve();
+            });
+          })
+      )
+    )
+  );
   for (const s of activeSockets) s.disconnect();
 
   const sortNum = (arr) => [...arr].sort((a, b) => a - b);
   const sCreate = sortNum(roomCreateLat);
+  const sStart = sortNum(startGameLat);
   const sJoin = sortNum(joinLat);
   const sDuel = sortNum(duelLat);
 
@@ -250,6 +281,7 @@ async function run() {
         duelTapsSent: stats.duelTaps,
         latencyMs: {
           roomCreate: { p50: percentile(sCreate, 50), p95: percentile(sCreate, 95), p99: percentile(sCreate, 99) },
+          roomStart: { p50: percentile(sStart, 50), p95: percentile(sStart, 95), p99: percentile(sStart, 99) },
           roomJoin: { p50: percentile(sJoin, 50), p95: percentile(sJoin, 95), p99: percentile(sJoin, 99) },
           duelTap: { p50: percentile(sDuel, 50), p95: percentile(sDuel, 95), p99: percentile(sDuel, 99) },
         },
@@ -258,6 +290,10 @@ async function run() {
       2
     )
   );
+
+  if (rooms.length === 0 || stats.errors > 0) {
+    process.exitCode = 1;
+  }
 }
 
 run().catch((err) => {

@@ -24,6 +24,8 @@ export interface Player {
   connected: boolean;
   isHost: boolean;
   isSpectator: boolean;
+  /** True when auto-assigned spectator due to joining mid-game / full room (promoted on return to lobby). */
+  autoSpectator?: boolean;
   joinedAt: number;
   lastSeenAt: number;
   streak: number;
@@ -106,6 +108,8 @@ export interface DrawGameState {
   round: number;
   totalRounds: number;
   drawerOrder: string[];
+  /** Index of the next drawer to select from drawerOrder (prevents skipping when a drawer leaves). */
+  nextDrawerIdx?: number;
   currentDrawerId: string;
   secretWord: string;
   hint: string;
@@ -351,6 +355,8 @@ export interface PublicBombState {
 export interface PublicBluffOption {
   id: string;
   text: string;
+  /** True when the viewing player authored this bluff option (prevents self-voting even with punctuation variants). */
+  isOwn?: boolean;
   isTruth?: boolean;
   authorIds?: string[];
   voterIds?: string[];

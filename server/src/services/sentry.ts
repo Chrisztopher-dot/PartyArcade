@@ -71,7 +71,7 @@ export function scrubSensitiveText(input: string): string {
     .replace(/(\/api\/rooms\/)[A-Za-z0-9]{4}\b/gi, '$1[ROOM]')
     .replace(/([?&]room=)[A-Za-z0-9]{4}\b/gi, '$1[ROOM]')
     .replace(
-      /\b(sessionToken|token|password|secret|api[_-]?key|sentry_key|roomCode|room)\s*([:=])\s*(?!\[ROOM\])([^\s,&"')]+)/gi,
+      /["']?\b(sessionToken|token|password|secret|api[_-]?key|sentry_key|roomCode|room)\b["']?\s*([:=])\s*["']?(?!\[ROOM\])([^\s,&"')]+)["']?/gi,
       '$1$2[REDACTED]'
     )
     .slice(0, 1000);
@@ -79,7 +79,8 @@ export function scrubSensitiveText(input: string): string {
 
 /** Recursively redacts sensitive keys and string values before telemetry leaves the server. */
 export function scrubExtra(value: unknown, depth = 0): unknown {
-  if (depth > 3 || value === null || value === undefined) return value;
+  if (value === null || value === undefined) return value;
+  if (depth > 3) return '[TRUNCATED]';
   if (typeof value === 'string') return scrubSensitiveText(value);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
   if (Array.isArray(value)) return value.slice(0, 10).map((item) => scrubExtra(item, depth + 1));
@@ -240,13 +241,15 @@ export async function captureServerException(err: unknown, context: SentryContex
   if (!activeTarget) return false;
   const target = activeTarget;
 
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const body = buildServerSentryEnvelope(err, target, context);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+    timeout = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
 
     const res = await fetch(target.envelopeUrl, {
       method: 'POST',
+      redirect: 'error',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/x-sentry-envelope',
@@ -254,10 +257,11 @@ export async function captureServerException(err: unknown, context: SentryContex
       },
       body,
     });
-    clearTimeout(timeout);
     return res.ok;
   } catch {
     return false;
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 }
 

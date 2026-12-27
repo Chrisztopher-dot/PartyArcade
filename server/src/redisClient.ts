@@ -22,6 +22,18 @@ function maskRedisUrl(url: string): string {
   }
 }
 
+const MAX_MEMORY_KEYS = 5_000;
+const MAX_MEMORY_LISTS = 1_000;
+const MAX_MEMORY_COUNTERS = 10_000;
+
+function evictIfFull<V>(map: Map<string, V>, maxEntries: number, incomingKey: string): void {
+  if (map.has(incomingKey) || map.size < maxEntries) return;
+  const oldestKey = map.keys().next().value;
+  if (oldestKey !== undefined) {
+    map.delete(oldestKey);
+  }
+}
+
 /**
  * Redis client wrapper with automatic in-memory fallback for local development
  * when Redis is not running.
@@ -31,6 +43,7 @@ class RedisStore {
   private pubClient: RedisClientType | null = null;
   private subClient: RedisClientType | null = null;
   private connected = false;
+  private hasConnectedOnce = false;
   private mode: 'redis' | 'memory' = 'memory';
   private memory = new Map<string, MemoryEntry>();
   private memoryLists = new Map<string, MemoryListEntry>();
@@ -50,8 +63,8 @@ class RedisStore {
         socket: {
           connectTimeout: 2500,
           reconnectStrategy: (retries: number) => {
-            if (retries > 2) return false;
-            return Math.min(retries * 300, 1000);
+            if (!this.hasConnectedOnce && retries > 2) return false;
+            return Math.min(500 * Math.pow(2, Math.min(retries, 5)), 15_000);
           },
         },
       };
@@ -61,14 +74,17 @@ class RedisStore {
         if (this.connected) {
           logger.error({ err: err.message }, 'Redis client error');
         }
+        this.startMemoryCleanup();
       });
       client.on('ready', () => {
         this.connected = true;
+        this.hasConnectedOnce = true;
         this.mode = 'redis';
         logger.info('Redis connection ready');
       });
       client.on('end', () => {
         this.connected = false;
+        this.startMemoryCleanup();
       });
 
       await client.connect();
@@ -84,6 +100,7 @@ class RedisStore {
       this.pubClient = pubClient;
       this.subClient = subClient;
       this.connected = true;
+      this.hasConnectedOnce = true;
       this.mode = 'redis';
       logger.info({ redisUrl: maskRedisUrl(redisUrl) }, 'Connected to Redis & Socket.io adapter');
     } catch (err) {
@@ -166,10 +183,37 @@ class RedisStore {
         logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis SET failed, falling back to memory');
       }
     }
+    evictIfFull(this.memory, MAX_MEMORY_KEYS, key);
     this.memory.set(key, {
       value,
       expiresAt: ttlSeconds && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : null,
     });
+  }
+
+  /** Atomic set-if-not-exists (returns true if created, false if key already existed). */
+  async setNx(key: string, value: string, ttlSeconds?: number): Promise<boolean> {
+    if (this.isRedisConnected() && this.client) {
+      try {
+        const res =
+          ttlSeconds && ttlSeconds > 0
+            ? await this.client.set(key, value, { NX: true, EX: ttlSeconds })
+            : await this.client.set(key, value, { NX: true });
+        return res === 'OK';
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : 'redis_error' }, 'Redis SET NX failed, falling back to memory');
+      }
+    }
+    const existing = this.memory.get(key);
+    const now = Date.now();
+    if (existing && (existing.expiresAt === null || existing.expiresAt > now)) {
+      return false;
+    }
+    evictIfFull(this.memory, MAX_MEMORY_KEYS, key);
+    this.memory.set(key, {
+      value,
+      expiresAt: ttlSeconds && ttlSeconds > 0 ? now + ttlSeconds * 1000 : null,
+    });
+    return true;
   }
 
   async del(key: string): Promise<void> {
@@ -244,6 +288,7 @@ class RedisStore {
     const now = Date.now();
     let entry = this.memoryLists.get(key);
     if (!entry || (entry.expiresAt !== null && entry.expiresAt <= now)) {
+      evictIfFull(this.memoryLists, MAX_MEMORY_LISTS, key);
       entry = { items: [], expiresAt: null };
       this.memoryLists.set(key, entry);
     }
@@ -325,6 +370,7 @@ class RedisStore {
     const now = Date.now();
     const existing = this.memoryCounters.get(key);
     if (!existing || existing.expiresAt <= now) {
+      evictIfFull(this.memoryCounters, MAX_MEMORY_COUNTERS, key);
       this.memoryCounters.set(key, { count: 1, expiresAt: now + windowMs });
       return 1;
     }

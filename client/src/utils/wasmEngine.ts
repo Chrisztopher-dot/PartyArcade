@@ -15,17 +15,29 @@ export interface AiMoveResult {
   timeMs: number;
 }
 
+const WORKER_TIMEOUT_MS = 8_000;
+
 let cachedExports: WasmExports | null = null;
-let loadAttempted = false;
+let loadingPromise: Promise<WasmExports | null> | null = null;
 let workerInstance: Worker | null = null;
+let workerDisabled = false;
 let workerSeq = 0;
 const pendingWorker = new Map<
   number,
   (res: { ok: boolean; col?: number; nodes?: number; timeMs?: number }) => void
 >();
 
+function resetBrokenWorker(): void {
+  if (workerInstance) {
+    workerInstance.terminate();
+    workerInstance = null;
+  }
+  for (const resolver of pendingWorker.values()) resolver({ ok: false });
+  pendingWorker.clear();
+}
+
 function getWorker(): Worker | null {
-  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
+  if (workerDisabled || typeof window === 'undefined' || typeof Worker === 'undefined') return null;
   if (workerInstance) return workerInstance;
   try {
     const w = new Worker(new URL('../workers/c4Worker.ts', import.meta.url), { type: 'module' });
@@ -37,37 +49,40 @@ function getWorker(): Worker | null {
       }
     };
     w.onerror = () => {
-      for (const resolver of pendingWorker.values()) resolver({ ok: false });
-      pendingWorker.clear();
-      workerInstance = null;
+      workerDisabled = true;
+      resetBrokenWorker();
     };
     workerInstance = w;
     return w;
   } catch {
+    workerDisabled = true;
     return null;
   }
 }
 
 export async function loadWasmEngine(): Promise<WasmExports | null> {
   if (cachedExports) return cachedExports;
-  if (loadAttempted) return null;
-  loadAttempted = true;
+  if (loadingPromise) return loadingPromise;
 
-  try {
-    if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') {
+  loadingPromise = (async () => {
+    try {
+      if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') {
+        return null;
+      }
+      const res = await fetch('/wasm/party_engine.wasm');
+      if (!res.ok) return null;
+      const bytes = await res.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes);
+      const exports = instance.exports as unknown as WasmExports;
+      if (typeof exports.best_move !== 'function') return null;
+      cachedExports = exports;
+      return cachedExports;
+    } catch {
       return null;
     }
-    const res = await fetch('/wasm/party_engine.wasm');
-    if (!res.ok) return null;
-    const bytes = await res.arrayBuffer();
-    const { instance } = await WebAssembly.instantiate(bytes);
-    const exports = instance.exports as unknown as WasmExports;
-    if (typeof exports.best_move !== 'function') return null;
-    cachedExports = exports;
-    return cachedExports;
-  } catch {
-    return null;
-  }
+  })();
+
+  return loadingPromise;
 }
 
 export function isWasmReady(): boolean {
@@ -139,13 +154,22 @@ export async function computeConnectFourAiMove(
 ): Promise<AiMoveResult> {
   const start = performance.now();
 
-  // Offload Rust/WASM search to a Web Worker so depth 6 never blocks UI rendering
+  // Offload Rust/WASM search to a Web Worker with a hard timeout so depth 6 never hangs UI
   const worker = getWorker();
   if (worker) {
     const workerResult = await new Promise<{ ok: boolean; col?: number; nodes?: number; timeMs?: number }>(
       (resolve) => {
         const id = ++workerSeq;
-        pendingWorker.set(id, resolve);
+        const timer = window.setTimeout(() => {
+          if (pendingWorker.delete(id)) {
+            resetBrokenWorker();
+            resolve({ ok: false });
+          }
+        }, WORKER_TIMEOUT_MS);
+        pendingWorker.set(id, (res) => {
+          window.clearTimeout(timer);
+          resolve(res);
+        });
         worker.postMessage({ id, board, depth, aiPlayer });
       }
     );

@@ -28,6 +28,7 @@ import type {
   TriviaCategory,
   TriviaDifficulty,
 } from '../../types';
+import { copyText } from '../../utils/clipboard';
 import {
   decodePackFromHash,
   encodePackToHash,
@@ -57,7 +58,7 @@ interface PartyLobbyProps {
   onKickPlayer: (targetId: string) => void;
   onSkipRound: () => void;
   onTriviaAnswer: (optionIndex: number) => void;
-  onImposterReady: () => void;
+  onImposterReady: (force?: boolean) => void;
   onImposterVote: (targetId: string) => void;
   onLikelyVote: (targetId: string) => void;
   onDuelTap: (clientElapsedMs?: number) => void;
@@ -92,14 +93,19 @@ const GAME_KEYS: GameType[] = ['trivia', 'imposter', 'draw', 'likely', 'duel', '
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
-function readSessionAuth(): { playerId?: string; sessionToken?: string } {
+function buildHostAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   try {
-    const pid = sessionStorage.getItem('partyarcade:playerId') ?? undefined;
-    const token = sessionStorage.getItem('partyarcade:sessionToken') ?? undefined;
-    return pid && token ? { playerId: pid, sessionToken: token } : {};
+    const pid = sessionStorage.getItem('partyarcade:playerId');
+    const token = sessionStorage.getItem('partyarcade:sessionToken');
+    if (pid && token) {
+      headers.Authorization = `Bearer ${token}`;
+      headers['X-Player-Id'] = pid;
+    }
   } catch {
-    return {};
+    // ignore storage errors
   }
+  return headers;
 }
 
 interface ThemePresetMeta {
@@ -138,7 +144,11 @@ export function PartyLobby(props: PartyLobbyProps) {
     void decodePackFromHash(window.location.hash).then((pack) => {
       if (!active || !pack || pack.words.length === 0) return;
       setCustomWordsDraft(pack.words.join(', '));
-      props.onUpdateSettings({ customWords: pack.words });
+      const updates: RoomSettingsUpdate = { customWords: pack.words };
+      if (pack.kind === 'draw' || pack.kind === 'imposter') {
+        updates.selectedGame = pack.kind;
+      }
+      props.onUpdateSettings(updates);
       setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
       const url = new URL(window.location.href);
       url.hash = '';
@@ -192,9 +202,14 @@ export function PartyLobby(props: PartyLobbyProps) {
     };
   }, [room.settings.language]);
 
+  useEffect(() => {
+    setActivePresetId(null);
+    setAiStatus(null);
+  }, [room.settings.language, room.selectedGame]);
+
   const me = room.players.find((p) => p.id === playerId);
   const isHost = room.hostPlayerId === playerId;
-  const isTvHost = isHost && !room.settings.hostIsPlayer;
+  const isTvHost = isHost && !room.settings.hostIsPlayer && Boolean(me?.isSpectator);
   const isSpectator = Boolean(me?.isSpectator) && !isTvHost;
 
   const contestants = room.players.filter((p) => !p.isSpectator);
@@ -203,13 +218,11 @@ export function PartyLobby(props: PartyLobbyProps) {
   const joinUrl = `${window.location.origin}/?room=${room.code}`;
 
   const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(joinUrl);
+    const ok = await copyText(joinUrl);
+    if (ok) {
       setCopied(true);
       soundManager.click();
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
     }
   };
 
@@ -242,8 +255,9 @@ export function PartyLobby(props: PartyLobbyProps) {
       const kind = room.selectedGame === 'imposter' ? 'imposter' : 'draw';
       const res = await fetch(`${API_BASE}/api/packs/share`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHostAuthHeaders(),
         body: JSON.stringify({
+          roomCode: room.code,
           title: aiTopic.trim() || undefined,
           language: room.settings.language,
           kind,
@@ -256,11 +270,7 @@ export function PartyLobby(props: PartyLobbyProps) {
         return;
       }
       setShareCode(data.code);
-      try {
-        await navigator.clipboard.writeText(data.code);
-      } catch {
-        // clipboard optional
-      }
+      await copyText(data.code);
       setShareStatus({ text: `${t.party.packShareCodeCreated} ${data.code}`, tone: 'ok' });
       soundManager.correct();
     } catch {
@@ -285,9 +295,13 @@ export function PartyLobby(props: PartyLobbyProps) {
         words,
       });
       const url = `${window.location.origin}/${hash}`;
-      await navigator.clipboard.writeText(url);
-      setShareStatus({ text: t.party.packShareLinkCopied, tone: 'ok' });
-      soundManager.correct();
+      const ok = await copyText(url);
+      if (ok) {
+        setShareStatus({ text: t.party.packShareLinkCopied, tone: 'ok' });
+        soundManager.correct();
+      } else {
+        setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+      }
     } catch {
       setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
     }
@@ -316,8 +330,8 @@ export function PartyLobby(props: PartyLobbyProps) {
         const code = raw.toUpperCase();
         const res = await fetch(`${API_BASE}/api/packs/share/${code}/apply`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomCode: room.code, ...readSessionAuth() }),
+          headers: buildHostAuthHeaders(),
+          body: JSON.stringify({ roomCode: room.code }),
         });
         const data = (await res.json()) as { ok?: boolean; pack?: { words?: string[] } };
         if (!res.ok || !data.ok || !data.pack) {
@@ -357,14 +371,13 @@ export function PartyLobby(props: PartyLobbyProps) {
     try {
       const res = await fetch(`${API_BASE}/api/packs/preset`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHostAuthHeaders(),
         body: JSON.stringify({
           presetId,
           language: room.settings.language,
           kind,
           amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
           roomCode: room.code,
-          ...readSessionAuth(),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; words?: string[]; topic?: string };
@@ -395,14 +408,13 @@ export function PartyLobby(props: PartyLobbyProps) {
     try {
       const res = await fetch(`${API_BASE}/api/packs/generate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHostAuthHeaders(),
         body: JSON.stringify({
           topic,
           language: room.settings.language,
           kind,
           amount: kind === 'trivia' ? room.settings.triviaRounds : 12,
           roomCode: room.code,
-          ...readSessionAuth(),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; words?: string[] };
@@ -564,6 +576,15 @@ export function PartyLobby(props: PartyLobbyProps) {
         <div className="rounded-xl border border-arcade-purple/40 bg-arcade-purple/10 px-4 py-2 text-center text-sm font-medium text-purple-200">
           {t.party.youAreSpectator}
         </div>
+      )}
+
+      {errorMessage && (
+        <p
+          role="alert"
+          className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 px-4 py-2.5 text-center text-sm text-arcade-coral"
+        >
+          {errorMessage}
+        </p>
       )}
 
       {/* Active Game View */}
@@ -840,6 +861,7 @@ export function PartyLobby(props: PartyLobbyProps) {
                 type="button"
                 role="switch"
                 aria-checked={room.settings.tournamentMode}
+                aria-label={t.party.tournamentMode}
                 disabled={!isHost}
                 onClick={() => {
                   soundManager.click();
@@ -861,10 +883,11 @@ export function PartyLobby(props: PartyLobbyProps) {
             {room.selectedGame === 'trivia' && (
               <div className="grid grid-cols-2 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-trivia-category" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.category}
                   </label>
                   <select
+                    id="setting-trivia-category"
                     disabled={!isHost}
                     value={room.settings.triviaCategory}
                     onChange={(e) =>
@@ -880,10 +903,11 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-trivia-difficulty" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.difficulty}
                   </label>
                   <select
+                    id="setting-trivia-difficulty"
                     disabled={!isHost}
                     value={room.settings.triviaDifficulty}
                     onChange={(e) =>
@@ -899,10 +923,11 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-trivia-rounds" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.rounds}
                   </label>
                   <select
+                    id="setting-trivia-rounds"
                     disabled={!isHost}
                     value={room.settings.triviaRounds}
                     onChange={(e) => props.onUpdateSettings({ triviaRounds: Number(e.target.value) })}
@@ -916,10 +941,11 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-trivia-seconds" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.roundSeconds}
                   </label>
                   <select
+                    id="setting-trivia-seconds"
                     disabled={!isHost}
                     value={room.settings.triviaSeconds ?? 15}
                     onChange={(e) => props.onUpdateSettings({ triviaSeconds: Number(e.target.value) })}
@@ -939,10 +965,11 @@ export function PartyLobby(props: PartyLobbyProps) {
               <div className="space-y-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    <label htmlFor="setting-imposter-discuss" className="mb-1 block text-xs font-semibold text-slate-400">
                       {t.party.discussSeconds}
                     </label>
                     <select
+                      id="setting-imposter-discuss"
                       disabled={!isHost}
                       value={room.settings.imposterDiscussSeconds ?? 90}
                       onChange={(e) =>
@@ -958,10 +985,11 @@ export function PartyLobby(props: PartyLobbyProps) {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-400">
+                    <label htmlFor="setting-imposter-count" className="mb-1 block text-xs font-semibold text-slate-400">
                       {t.party.imposterCountLabel}
                     </label>
                     <select
+                      id="setting-imposter-count"
                       disabled={!isHost}
                       value={room.settings.imposterCount ?? 1}
                       onChange={(e) =>
@@ -980,10 +1008,11 @@ export function PartyLobby(props: PartyLobbyProps) {
             {room.selectedGame === 'draw' && (
               <div className="grid grid-cols-1 gap-3 rounded-2xl border border-arcade-border bg-arcade-card/50 p-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-draw-rounds" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.drawRoundsLabel}
                   </label>
                   <select
+                    id="setting-draw-rounds"
                     disabled={!isHost}
                     value={room.settings.drawRoundsPerPlayer ?? 1}
                     onChange={(e) =>
@@ -999,10 +1028,11 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-400">
+                  <label htmlFor="setting-draw-seconds" className="mb-1 block text-xs font-semibold text-slate-400">
                     {t.party.roundSeconds}
                   </label>
                   <select
+                    id="setting-draw-seconds"
                     disabled={!isHost}
                     value={room.settings.drawSeconds ?? 60}
                     onChange={(e) => props.onUpdateSettings({ drawSeconds: Number(e.target.value) })}
@@ -1020,8 +1050,11 @@ export function PartyLobby(props: PartyLobbyProps) {
 
             {room.selectedGame === 'likely' && (
               <div className="rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
-                <label className="mb-1 block text-xs font-semibold text-slate-400">{t.party.rounds}</label>
+                <label htmlFor="setting-likely-rounds" className="mb-1 block text-xs font-semibold text-slate-400">
+                  {t.party.rounds}
+                </label>
                 <select
+                  id="setting-likely-rounds"
                   disabled={!isHost}
                   value={room.settings.likelyRounds ?? 5}
                   onChange={(e) => props.onUpdateSettings({ likelyRounds: Number(e.target.value) })}
@@ -1038,8 +1071,11 @@ export function PartyLobby(props: PartyLobbyProps) {
 
             {room.selectedGame === 'bluff' && (
               <div className="rounded-2xl border border-arcade-border bg-arcade-card/50 p-4">
-                <label className="mb-1 block text-xs font-semibold text-slate-400">{t.party.rounds}</label>
+                <label htmlFor="setting-bluff-rounds" className="mb-1 block text-xs font-semibold text-slate-400">
+                  {t.party.rounds}
+                </label>
                 <select
+                  id="setting-bluff-rounds"
                   disabled={!isHost}
                   value={room.settings.bluffRounds ?? 5}
                   onChange={(e) => props.onUpdateSettings({ bluffRounds: Number(e.target.value) })}
@@ -1057,21 +1093,28 @@ export function PartyLobby(props: PartyLobbyProps) {
             {/* Custom word pack + Optional AI Theme Pack */}
             {isHost && (room.selectedGame === 'draw' || room.selectedGame === 'imposter') && (
               <div className="rounded-2xl border border-arcade-border bg-arcade-card/40 p-4 space-y-2.5">
-                <label className="block text-xs font-semibold text-slate-300">
+                <label htmlFor="setting-custom-words" className="block text-xs font-semibold text-slate-300">
                   {t.party.customWordsLabel}
                 </label>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveCustomWords();
+                  }}
+                  className="flex flex-col gap-2 sm:flex-row"
+                >
                   <input
+                    id="setting-custom-words"
                     type="text"
                     value={customWordsDraft}
                     onChange={(e) => setCustomWordsDraft(e.target.value)}
                     placeholder={t.party.customWordsPlaceholder}
                     className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
                   />
-                  <button type="button" onClick={handleSaveCustomWords} className="btn-ghost py-2 text-xs">
+                  <button type="submit" className="btn-ghost py-2 text-xs">
                     {t.party.customWordsApply}
                   </button>
-                </div>
+                </form>
 
                 {/* Export / Import Shareable Custom Pack */}
                 <div className="border-t border-arcade-border/60 pt-2.5 space-y-2">
@@ -1106,24 +1149,30 @@ export function PartyLobby(props: PartyLobbyProps) {
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-col gap-2 sm:flex-row">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleImportPack();
+                    }}
+                    className="flex flex-col gap-2 sm:flex-row"
+                  >
                     <input
                       type="text"
+                      aria-label={t.party.packShareImportPlaceholder}
                       value={importDraft}
                       onChange={(e) => setImportDraft(e.target.value)}
                       placeholder={t.party.packShareImportPlaceholder}
                       className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-1.5 text-xs text-white placeholder-slate-500"
                     />
                     <button
-                      type="button"
+                      type="submit"
                       disabled={shareBusy || importDraft.trim().length < 6}
-                      onClick={() => void handleImportPack()}
                       className="btn-ghost px-3 py-1.5 text-xs"
                     >
                       <Download className="h-3.5 w-3.5 text-arcade-purple" />
                       {t.party.packShareImportBtn}
                     </button>
-                  </div>
+                  </form>
                   {shareStatus && (
                     <p
                       aria-live="polite"
@@ -1156,23 +1205,29 @@ export function PartyLobby(props: PartyLobbyProps) {
                   </div>
 
                   {llmEnabled ? (
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleGenerateAiPack();
+                      }}
+                      className="flex flex-col gap-2 sm:flex-row"
+                    >
                       <input
                         type="text"
+                        aria-label={t.party.aiPackTitle}
                         value={aiTopic}
                         onChange={(e) => setAiTopic(e.target.value)}
                         placeholder={t.party.aiPackPlaceholder}
                         className="min-w-0 flex-1 rounded-xl border border-arcade-border bg-arcade-bg px-3 py-2 text-xs text-white placeholder-slate-500"
                       />
                       <button
-                        type="button"
+                        type="submit"
                         disabled={aiBusy || aiTopic.trim().length < 2}
-                        onClick={handleGenerateAiPack}
                         className="btn-primary py-2 text-xs"
                       >
                         {aiBusy ? t.app.loading : t.party.aiPackBtn}
                       </button>
-                    </div>
+                    </form>
                   ) : (
                     llmEnabled === false && (
                       <p className="text-xs leading-relaxed text-slate-300">{t.party.aiPackMissing}</p>
@@ -1221,12 +1276,6 @@ export function PartyLobby(props: PartyLobbyProps) {
                   )}
                 </div>
               )}
-
-            {errorMessage && (
-              <p className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 px-4 py-2.5 text-sm text-arcade-coral">
-                {errorMessage}
-              </p>
-            )}
 
             {isHost ? (
               <div className="space-y-2 pt-2">

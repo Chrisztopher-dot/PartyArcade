@@ -32,6 +32,19 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
 
   useEffect(() => {
     if (!open) return;
+    const saved = getSavedProfile();
+    setName(saved.name);
+    setAvatar(saved.avatar || AVATARS[0]);
+    const prevFocus = document.activeElement as HTMLElement | null;
+    return () => {
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus();
+      }
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -43,8 +56,9 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = name.trim() || (hostIsPlayer ? t.party.hostBadge : t.app.tvScreenDefault);
-    saveProfile({ name: name.trim(), avatar });
+    const cleaned = name.trim();
+    const trimmed = cleaned || (hostIsPlayer ? t.party.hostBadge : t.app.tvScreenDefault);
+    saveProfile({ name: cleaned || getSavedProfile().name, avatar });
     await onSubmit({
       playerName: trimmed,
       avatar,
@@ -192,6 +206,19 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
   useEffect(() => {
     if (initialCode) setRoomCode(initialCode.toUpperCase().slice(0, 4));
   }, [initialCode, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const saved = getSavedProfile();
+    setName(saved.name);
+    setAvatar(saved.avatar || AVATARS[2]);
+    const prevFocus = document.activeElement as HTMLElement | null;
+    return () => {
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus();
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
