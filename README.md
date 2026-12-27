@@ -3,11 +3,11 @@
 **Real-time multiplayer party hub & offline-first arcade platform** — engineered with Socket.io, Redis-backed horizontal scaling, Rust/WebAssembly, AWS Terraform IaC, automated security scanning, and full E2E QA across mobile, tablet, and desktop.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Chrisztopher-dot/PartyArcade/ci.yml?branch=main&label=CI)](https://github.com/Chrisztopher-dot/PartyArcade/actions)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Express](https://img.shields.io/badge/Express-5.3-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4.3-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
+[![Redis](https://img.shields.io/badge/Redis-8-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![Rust WASM](https://img.shields.io/badge/Rust%20%2B%20WASM-32%20KB%20AI-DEA584?logo=rust&logoColor=black)](wasm-engine/)
 [![Terraform](https://img.shields.io/badge/Terraform-AWS-7B42BC?logo=terraform&logoColor=white)](infra/)
 [![Security Audit](https://img.shields.io/badge/npm%20audit-0%20vulnerabilities-84cc16)](SECURITY.md)
@@ -25,7 +25,7 @@
 ## Highlights & Engineering Decisions
 
 - **Off-Main-Thread AI (`Rust → WASM`):** Connect Four and Othello AIs run in a single zero-dependency **32 KB** WebAssembly module compiled from Rust inside dedicated Web Workers (`c4Worker.ts`, `othelloWorker.ts`) with stale-move cancellation and TypeScript fallback — keeping the UI at 60 FPS and working fully offline via PWA precaching.
-- **Horizontal Scaling & Atomic State (`Redis 7`):** Multi-instance Socket.io sync via Redis adapter, non-blocking `SCAN` operations, atomic Redis lists (`draw:strokes:<CODE>`) eliminating canvas race conditions, O(1) `draw:undo`, 7-day anti-repetition rotation, and distributed-ready `INCR`/`PEXPIRE` rate limiting.
+- **Horizontal Scaling & Atomic State (`Redis 8`):** Multi-instance Socket.io sync via Redis adapter, non-blocking `SCAN` operations, atomic Redis lists (`draw:strokes:<CODE>`) eliminating canvas race conditions, O(1) `draw:undo`, 7-day anti-repetition rotation, and distributed-ready `INCR`/`PEXPIRE` rate limiting.
 - **Defense in Depth:** Cryptographic 192-bit `sessionToken` verified with `crypto.timingSafeEqual` for hijack-resistant reconnects and host-authenticated pack REST endpoints (`verifyHostSession`), Zod fail-fast env/payload validation, strict CSP (with `'wasm-unsafe-eval'` strictly for local WASM) & SSRF guards, non-immutable PWA `sw.js` caching, `Cache-Control: no-store` on all dynamic API/health routes, secret scanning (`.gitleaks.toml` + `security:check`), and zero-secret Terraform state via AWS SSM Parameter Store.
 - **Production-Ready Infrastructure (`AWS / Terraform`):** VPC with public/private subnets, least-privilege Security Groups, hardened EC2 (IMDSv2, encrypted gp3, SSM Session Manager), optional ALB TLS 1.3 / Caddy automatic HTTPS overlay, CloudWatch alarms, and keyless AWS OIDC CD.
 - **Zero-Cost Media & Optional Observability:** Native Web Audio API synthesizer (`soundManager.ts`, including host-only TV Game Show cues) and browser Web Speech API (`speechManager.ts`) for Host/TV mode — plus optional zero-dependency Sentry envelope reporting (`SENTRY_DSN` / `VITE_SENTRY_DSN`) with PII/token/room-code scrubbing.
@@ -82,8 +82,8 @@ flowchart LR
     Wasm["Rust -> WebAssembly\n(Connect Four & Othello AI)"]
     Edge["HTTPS/TLS Edge\n(Caddy or AWS ALB TLS 1.3)"]
     Nginx["Nginx Reverse Proxy\n(Static + CSP + /api + WS)"]
-    Server["Node.js 22 + Express 5\nSocket.io Server"]
-    Redis[("Redis 7\nRooms, Adapter, Cache & Rotation")]
+    Server["Node.js 26 + Express 5\nSocket.io Server"]
+    Redis[("Redis 8\nRooms, Adapter, Cache & Rotation")]
     Trivia["Open Trivia DB API\n+ Optional Content Feed"]
     SSM["AWS SSM Parameter Store\n(SecureString Secrets)"]
     CW["AWS CloudWatch\n(Logs & Alarms)"]
@@ -109,7 +109,7 @@ npm install
 npm run dev
 # Client: http://localhost:5173 · Server & Health: http://localhost:3001/health
 
-# Production-like local stack (Nginx + Node 22 + Redis 7)
+# Production-like local stack (Nginx + Node 26 + Redis 8)
 docker compose up --build
 # App & Health: http://localhost:8080
 

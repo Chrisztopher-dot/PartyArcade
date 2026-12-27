@@ -2,14 +2,14 @@
 //! Uses Negamax with Alpha-Beta Pruning, center-column move ordering,
 //! and sliding 4-cell window heuristics.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 const ROWS: usize = 6;
 const COLS: usize = 7;
 const COL_ORDER: [usize; COLS] = [3, 2, 4, 1, 5, 0, 6];
 const INF: i32 = 1_000_000;
 
-static mut BOARD: [[u8; COLS]; ROWS] = [[0; COLS]; ROWS];
+static BOARD: [[AtomicU8; COLS]; ROWS] = [const { [const { AtomicU8::new(0) }; COLS] }; ROWS];
 static LAST_NODES: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
@@ -256,37 +256,42 @@ pub fn find_best_move(board: &mut [[u8; COLS]; ROWS], depth: u32, ai_player: u8)
     (best_col, nodes)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn reset_board() {
-    unsafe {
-        BOARD = [[0; COLS]; ROWS];
+    for row in &BOARD {
+        for cell in row {
+            cell.store(0, Ordering::Relaxed);
+        }
     }
     LAST_NODES.store(0, Ordering::Relaxed);
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn set_cell(row: u32, col: u32, val: u32) {
     let r = row as usize;
     let c = col as usize;
     if r < ROWS && c < COLS && val <= 2 {
-        unsafe {
-            BOARD[r][c] = val as u8;
-        }
+        BOARD[r][c].store(val as u8, Ordering::Relaxed);
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn best_move(depth: u32, ai_player: u32) -> i32 {
     if ai_player != 1 && ai_player != 2 {
         return -1;
     }
-    let mut snapshot = unsafe { BOARD };
+    let mut snapshot = [[0u8; COLS]; ROWS];
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            snapshot[r][c] = BOARD[r][c].load(Ordering::Relaxed);
+        }
+    }
     let (col, nodes) = find_best_move(&mut snapshot, depth, ai_player as u8);
     LAST_NODES.store(nodes, Ordering::Relaxed);
     col
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn get_last_nodes() -> u32 {
     LAST_NODES.load(Ordering::Relaxed)
 }
@@ -313,7 +318,8 @@ const OTHELLO_WEIGHTS: [[i32; OTHELLO_SIZE]; OTHELLO_SIZE] = [
     [120, -20, 20,  5,  5, 20, -20, 120],
 ];
 
-static mut OTHELLO_BOARD: [[u8; OTHELLO_SIZE]; OTHELLO_SIZE] = [[0; OTHELLO_SIZE]; OTHELLO_SIZE];
+static OTHELLO_BOARD: [[AtomicU8; OTHELLO_SIZE]; OTHELLO_SIZE] =
+    [const { [const { AtomicU8::new(0) }; OTHELLO_SIZE] }; OTHELLO_SIZE];
 static OTHELLO_LAST_NODES: AtomicU32 = AtomicU32::new(0);
 
 #[inline]
@@ -556,37 +562,42 @@ pub fn othello_find_best_move(
     (best_move, nodes)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn othello_reset_board() {
-    unsafe {
-        OTHELLO_BOARD = [[0; OTHELLO_SIZE]; OTHELLO_SIZE];
+    for row in &OTHELLO_BOARD {
+        for cell in row {
+            cell.store(0, Ordering::Relaxed);
+        }
     }
     OTHELLO_LAST_NODES.store(0, Ordering::Relaxed);
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn othello_set_cell(row: u32, col: u32, val: u32) {
     let r = row as usize;
     let c = col as usize;
     if r < OTHELLO_SIZE && c < OTHELLO_SIZE && val <= 2 {
-        unsafe {
-            OTHELLO_BOARD[r][c] = val as u8;
-        }
+        OTHELLO_BOARD[r][c].store(val as u8, Ordering::Relaxed);
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn othello_best_move(depth: u32, ai_player: u32) -> i32 {
     if ai_player != 1 && ai_player != 2 {
         return -1;
     }
-    let snapshot = unsafe { OTHELLO_BOARD };
+    let mut snapshot = [[0u8; OTHELLO_SIZE]; OTHELLO_SIZE];
+    for r in 0..OTHELLO_SIZE {
+        for c in 0..OTHELLO_SIZE {
+            snapshot[r][c] = OTHELLO_BOARD[r][c].load(Ordering::Relaxed);
+        }
+    }
     let (mv, nodes) = othello_find_best_move(&snapshot, depth, ai_player as u8);
     OTHELLO_LAST_NODES.store(nodes, Ordering::Relaxed);
     mv
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn othello_get_last_nodes() -> u32 {
     OTHELLO_LAST_NODES.load(Ordering::Relaxed)
 }

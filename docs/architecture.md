@@ -14,7 +14,7 @@ flowchart LR
 
     Nginx["Nginx Reverse Proxy\n(Static PWA + WS Upgrade)"]
     Server["Node.js + Express\nSocket.io Server"]
-    Redis[("Redis 7\nState + Adapter + Cache")]
+    Redis[("Redis 8\nState + Adapter + Cache")]
     Trivia["Open Trivia DB API\n(EN Questions)"]
     CW["AWS CloudWatch\n(Logs & Alarms)"]
 

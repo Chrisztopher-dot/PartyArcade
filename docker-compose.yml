@@ -1,6 +1,6 @@
 services:
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: partyarcade-redis
     restart: unless-stopped
     # Redis is intentionally NOT published to the host network (internal bridge only)
