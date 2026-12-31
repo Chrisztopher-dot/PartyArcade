@@ -15,7 +15,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ReactionBar, ReactionOverlay } from '../../components/ReactionOverlay';
 import type { RoomSettingsUpdate } from '../../hooks/usePartySocket';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -51,7 +51,7 @@ interface PartyLobbyProps {
   reactions: FloatingReaction[];
   error: string | null;
   serverTimeOffsetMs: number;
-  onUpdateSettings: (updates: RoomSettingsUpdate) => void;
+  onUpdateSettings: (updates: RoomSettingsUpdate) => Promise<{ ok: boolean; error?: string }>;
   onStartGame: (game?: GameType) => void;
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
@@ -66,7 +66,7 @@ interface PartyLobbyProps {
   onBombSubmit: (word: string) => Promise<{ ok: boolean; error?: string; points?: number; word?: string }>;
   onBluffSubmit: (text: string) => Promise<{ ok: boolean; error?: string }>;
   onBluffVote: (optionId: string) => Promise<{ ok: boolean; error?: string }>;
-  onSendStroke: (stroke: DrawStroke) => void;
+  onSendStroke: (stroke: DrawStroke, onAck?: (res: { ok: boolean; error?: string }) => void) => void;
   onSendPreview: (seg: DrawPreviewSegment) => void;
   onUndoStroke: () => void;
   onClearCanvas: () => void;
@@ -133,22 +133,34 @@ export function PartyLobby(props: PartyLobbyProps) {
   const [globalMuted, setGlobalMuted] = useState(() => soundManager.isMuted());
   const voiceSupported = speechManager.isSupported();
 
-  useEffect(() => {
-    setCustomWordsDraft(room.settings.customWords?.join(', ') ?? '');
-  }, [room.settings.customWords]);
+  const customWordsKey = (room.settings.customWords ?? []).join('\0');
+  const lastSyncedWordsKeyRef = useRef<string>(customWordsKey);
 
-  // Auto-import `#pack=...` hash when a host opens a shared theme pack URL
   useEffect(() => {
-    if (room.hostPlayerId !== playerId || !window.location.hash.includes('pack=')) return;
+    if (customWordsKey === lastSyncedWordsKeyRef.current) return;
+    lastSyncedWordsKeyRef.current = customWordsKey;
+    const activeEl = document.activeElement;
+    if (activeEl?.id === 'setting-custom-words') return;
+    setCustomWordsDraft(room.settings.customWords?.join(', ') ?? '');
+  }, [customWordsKey, room.settings.customWords]);
+
+  // Auto-import `#pack=...` hash when a host opens a shared theme pack URL in lobby
+  useEffect(() => {
+    if (room.hostPlayerId !== playerId || room.phase !== 'lobby' || !window.location.hash.includes('pack=')) return;
     let active = true;
-    void decodePackFromHash(window.location.hash).then((pack) => {
+    void decodePackFromHash(window.location.hash).then(async (pack) => {
       if (!active || !pack || pack.words.length === 0) return;
-      setCustomWordsDraft(pack.words.join(', '));
       const updates: RoomSettingsUpdate = { customWords: pack.words };
       if (pack.kind === 'draw' || pack.kind === 'imposter') {
         updates.selectedGame = pack.kind;
       }
-      props.onUpdateSettings(updates);
+      const res = await props.onUpdateSettings(updates);
+      if (!active) return;
+      if (!res?.ok) {
+        setShareStatus({ text: t.party.errors.GAME_IN_PROGRESS, tone: 'warn' });
+        return;
+      }
+      setCustomWordsDraft(pack.words.join(', '));
       setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
       const url = new URL(window.location.href);
       url.hash = '';
@@ -158,7 +170,7 @@ export function PartyLobby(props: PartyLobbyProps) {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.hostPlayerId, playerId]);
+  }, [room.hostPlayerId, room.phase, playerId]);
 
   useEffect(() => {
     const unsubVoice = speechManager.subscribe(setVoiceEnabled);
@@ -264,9 +276,13 @@ export function PartyLobby(props: PartyLobbyProps) {
           words,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; code?: string };
+      const data = (await res.json()) as { ok?: boolean; code?: string; error?: string };
       if (!res.ok || !data.ok || !data.code) {
-        setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+        if (res.status === 429 || data.error === 'RATE_LIMITED') {
+          setShareStatus({ text: t.party.errors.RATE_LIMITED, tone: 'warn' });
+        } else {
+          setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+        }
         return;
       }
       setShareCode(data.code);
@@ -319,8 +335,19 @@ export function PartyLobby(props: PartyLobbyProps) {
           setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
           return;
         }
+        const updates: RoomSettingsUpdate = { customWords: decoded.words };
+        if (decoded.kind === 'draw' || decoded.kind === 'imposter') {
+          updates.selectedGame = decoded.kind;
+        }
+        const okRes = await props.onUpdateSettings(updates);
+        if (!okRes?.ok) {
+          setShareStatus({
+            text: t.party.errors[(okRes?.error ?? 'GENERIC') as keyof typeof t.party.errors] ?? t.party.errors.GENERIC,
+            tone: 'warn',
+          });
+          return;
+        }
         setCustomWordsDraft(decoded.words.join(', '));
-        props.onUpdateSettings({ customWords: decoded.words });
         setImportDraft('');
         setShareStatus({ text: t.party.packShareImported, tone: 'ok' });
         soundManager.correct();
@@ -333,14 +360,28 @@ export function PartyLobby(props: PartyLobbyProps) {
           headers: buildHostAuthHeaders(),
           body: JSON.stringify({ roomCode: room.code }),
         });
-        const data = (await res.json()) as { ok?: boolean; pack?: { words?: string[] } };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          pack?: { kind?: 'trivia' | 'imposter' | 'draw'; words?: string[]; questions?: unknown[] };
+        };
         if (!res.ok || !data.ok || !data.pack) {
-          setShareStatus({ text: t.party.packShareInvalid, tone: 'warn' });
+          const errKey = data.error as keyof typeof t.party.errors | undefined;
+          setShareStatus({
+            text: (errKey && t.party.errors[errKey]) || t.party.packShareInvalid,
+            tone: 'warn',
+          });
           return;
         }
-        if (data.pack.words && data.pack.words.length > 0) {
+        if (data.pack.kind === 'trivia' && data.pack.questions && data.pack.questions.length > 0) {
+          await props.onUpdateSettings({ selectedGame: 'trivia' });
+        } else if (data.pack.words && data.pack.words.length > 0) {
           setCustomWordsDraft(data.pack.words.join(', '));
-          props.onUpdateSettings({ customWords: data.pack.words });
+          const updates: RoomSettingsUpdate = { customWords: data.pack.words };
+          if (data.pack.kind === 'draw' || data.pack.kind === 'imposter') {
+            updates.selectedGame = data.pack.kind;
+          }
+          await props.onUpdateSettings(updates);
         }
         setImportDraft('');
         setShareStatus({ text: t.party.packShareImported, tone: 'ok' });

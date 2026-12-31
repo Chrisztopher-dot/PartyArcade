@@ -285,4 +285,43 @@ describe('QA regression suite — backend config, data & room invariants', () =>
 
     await roomManager.deleteRoom(room.code);
   });
+
+  it('normalizes decomposed Unicode (NFD) å/ä/ö across Draw, Bluff, and Word Bomb and restores hostIsPlayer on promotion', async () => {
+    expect(isGuessMatch('ba\u030At', 'båt')).toBe(true);
+    expect(validateBombWord('ba\u030At', 'BÅ', 'sv', []).ok).toBe(true);
+    expect(isBluffTruthMatch('a\u030Apel', 'åpel')).toBe(true);
+
+    const { room, player: host } = await roomManager.createRoom({
+      socketId: 'sock-promo-h',
+      playerName: 'PromoHost',
+      avatar: '🎮',
+      language: 'sv',
+      hostIsPlayer: false,
+      selectedGame: 'trivia',
+    });
+    room.phase = 'playing';
+    await roomManager.saveRoom(room);
+    const late = await roomManager.joinRoom({
+      roomCode: room.code,
+      socketId: 'sock-promo-late',
+      playerName: 'LateJoiner',
+      avatar: '🦊',
+    });
+    expect('player' in late).toBe(true);
+    if (!('player' in late)) return;
+
+    await roomManager.removePlayer(room.code, host.id, 'sock-promo-h');
+    const afterLeave = await roomManager.getRoom(room.code);
+    expect(afterLeave).not.toBeNull();
+    if (!afterLeave) return;
+    expect(afterLeave.hostPlayerId).toBe(late.player.id);
+    expect(afterLeave.settings.hostIsPlayer).toBe(false);
+
+    afterLeave.phase = 'lobby';
+    roomManager.promoteAutoSpectators(afterLeave);
+    expect(afterLeave.settings.hostIsPlayer).toBe(true);
+    expect(afterLeave.players.find((p) => p.id === late.player.id)?.isSpectator).toBe(false);
+
+    await roomManager.deleteRoom(room.code);
+  });
 });

@@ -24,7 +24,7 @@ interface DrawGuessViewProps {
   playerId: string;
   isTvHost: boolean;
   serverTimeOffsetMs: number;
-  onSendStroke: (stroke: DrawStroke) => void;
+  onSendStroke: (stroke: DrawStroke, onAck?: (res: { ok: boolean; error?: string }) => void) => void;
   onSendPreview: (seg: DrawPreviewSegment) => void;
   onUndoStroke: () => void;
   onClearCanvas: () => void;
@@ -153,6 +153,7 @@ export function DrawGuessView({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const guessFeedRef = useRef<HTMLDivElement | null>(null);
   const localStrokesRef = useRef<DrawStroke[]>([]);
+  const pendingStrokeIdsRef = useRef<Set<string>>(new Set());
   const lastRoundRef = useRef<number>(-1);
   const drawingRef = useRef(false);
   const activePointsRef = useRef<Array<{ x: number; y: number }>>([]);
@@ -211,6 +212,8 @@ export function DrawGuessView({
       drawingRef.current = false;
       activePointsRef.current = [];
       lastPreviewPointRef.current = null;
+      pendingStrokeIdsRef.current.clear();
+      setGuessText('');
       setGuessError(null);
       localStrokesRef.current = [...game.strokes];
       setStrokeCount(game.strokes.length);
@@ -218,16 +221,23 @@ export function DrawGuessView({
       return;
     }
 
-    // Only resync from room snapshot if our local stroke list actually diverged (e.g. reconnect)
+    // Preserve in-flight local strokes not yet echoed in room:state so the drawer never sees strokes vanish
     const local = localStrokesRef.current;
+    const serverIds = new Set(game.strokes.map((s) => s.id));
+    for (const pid of pendingStrokeIdsRef.current) {
+      if (serverIds.has(pid)) pendingStrokeIdsRef.current.delete(pid);
+    }
+    const pendingLocal = local.filter((s) => pendingStrokeIdsRef.current.has(s.id) && !serverIds.has(s.id));
     const serverLen = game.strokes.length;
     const sameTail =
+      pendingLocal.length === 0 &&
       serverLen === local.length &&
       (serverLen === 0 || game.strokes[serverLen - 1]?.id === local[local.length - 1]?.id);
     if (!sameTail && !drawingRef.current) {
-      localStrokesRef.current = [...game.strokes];
-      setStrokeCount(serverLen);
-      repaintAll(localStrokesRef.current);
+      const merged = [...game.strokes, ...pendingLocal];
+      localStrokesRef.current = merged;
+      setStrokeCount(merged.length);
+      repaintAll(merged);
     }
   }, [game.round, game.strokes, repaintAll]);
 
@@ -301,6 +311,7 @@ export function DrawGuessView({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!game.isDrawer || game.stage !== 'drawing') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const pt = getNormalizedPoint(e);
 
     if (tool === 'fill') {
@@ -316,9 +327,17 @@ export function DrawGuessView({
       if (canvas && ctx) {
         drawStrokeOnCtx(ctx, stroke, canvas.width, canvas.height);
       }
+      pendingStrokeIdsRef.current.add(stroke.id);
       localStrokesRef.current.push(stroke);
       setStrokeCount(localStrokesRef.current.length);
-      onSendStroke(stroke);
+      onSendStroke(stroke, (res) => {
+        pendingStrokeIdsRef.current.delete(stroke.id);
+        if (!res?.ok) {
+          localStrokesRef.current = localStrokesRef.current.filter((s) => s.id !== stroke.id);
+          setStrokeCount(localStrokesRef.current.length);
+          repaintAll(localStrokesRef.current);
+        }
+      });
       return;
     }
 
@@ -379,8 +398,16 @@ export function DrawGuessView({
         size,
         tool,
       };
+      pendingStrokeIdsRef.current.add(stroke.id);
       localStrokesRef.current.push(stroke);
-      onSendStroke(stroke);
+      onSendStroke(stroke, (res) => {
+        pendingStrokeIdsRef.current.delete(stroke.id);
+        if (!res?.ok) {
+          localStrokesRef.current = localStrokesRef.current.filter((s) => s.id !== stroke.id);
+          setStrokeCount(localStrokesRef.current.length);
+          repaintAll(localStrokesRef.current);
+        }
+      });
     }
     setStrokeCount(localStrokesRef.current.length);
   };
@@ -425,7 +452,12 @@ export function DrawGuessView({
             {game.round} / {game.totalRounds}
           </span>
           <span className="text-sm font-semibold text-white" aria-live="polite">
-            {game.isDrawer ? (
+            {game.stage === 'roundEnd' ? (
+              <>
+                {timeLeft > 0 ? t.party.draw.roundOverWordWas : t.party.draw.roundEndTitle}{' '}
+                <span className="font-display text-lg text-arcade-neon">{game.secretWord}</span>
+              </>
+            ) : game.isDrawer ? (
               <>
                 {t.party.draw.yourTurn}{' '}
                 <span className="font-display text-lg text-arcade-neon">{game.secretWord}</span>
@@ -491,7 +523,9 @@ export function DrawGuessView({
                 className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/80 p-4 text-center backdrop-blur-sm animate-popIn"
                 aria-live="polite"
               >
-                <p className="text-sm font-semibold text-slate-300">{t.party.draw.roundEndTitle}</p>
+                <p className="text-sm font-semibold text-slate-300">
+                  {timeLeft > 0 ? t.party.draw.roundOverWordWas : t.party.draw.roundEndTitle}
+                </p>
                 <p className="mt-1 font-display text-4xl font-bold text-arcade-neon">{game.secretWord}</p>
               </div>
             )}
@@ -504,6 +538,7 @@ export function DrawGuessView({
                   <button
                     key={c}
                     type="button"
+                    aria-pressed={tool !== 'eraser' && color === c}
                     onClick={() => {
                       setColor(c);
                       if (tool === 'eraser') setTool('pen');
@@ -522,6 +557,7 @@ export function DrawGuessView({
                     <button
                       key={b.label}
                       type="button"
+                      aria-pressed={size === b.value}
                       onClick={() => setSize(b.value)}
                       className={`h-7 w-7 rounded-md text-[11px] font-bold transition-colors ${
                         size === b.value ? 'bg-arcade-blue text-slate-950' : 'text-slate-300'
@@ -533,6 +569,7 @@ export function DrawGuessView({
                 </div>
                 <button
                   type="button"
+                  aria-pressed={tool === 'pen'}
                   onClick={() => setTool('pen')}
                   className={`btn-ghost p-2 ${tool === 'pen' ? 'border-arcade-blue text-arcade-blue' : ''}`}
                   aria-label={t.party.draw.pen}
@@ -541,6 +578,7 @@ export function DrawGuessView({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tool === 'fill'}
                   onClick={() => setTool('fill')}
                   className={`btn-ghost p-2 ${tool === 'fill' ? 'border-arcade-gold text-arcade-gold' : ''}`}
                   aria-label={t.party.draw.fill}
@@ -549,6 +587,7 @@ export function DrawGuessView({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tool === 'eraser'}
                   onClick={() => setTool('eraser')}
                   className={`btn-ghost p-2 ${tool === 'eraser' ? 'border-arcade-coral text-arcade-coral' : ''}`}
                   aria-label={t.party.draw.eraser}

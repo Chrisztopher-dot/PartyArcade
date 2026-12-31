@@ -166,6 +166,7 @@ export const BLUFF_PROMPTS: Record<Language, BluffPrompt[]> = {
 export function normalizeBluffAnswer(raw: string): string {
   return raw
     .trim()
+    .normalize('NFC')
     .toLowerCase()
     .replace(/[.,!?;:"'()[\]{}]/g, '')
     .replace(/\s+/g, ' ');

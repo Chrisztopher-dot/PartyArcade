@@ -66,16 +66,26 @@ export async function loadOthelloWasm(): Promise<OthelloWasmExports | null> {
   if (loadingPromise) return loadingPromise;
   loadingPromise = (async () => {
     try {
-      if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') return null;
+      if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') {
+        loadingPromise = null;
+        return null;
+      }
       const res = await fetch('/wasm/party_engine.wasm');
-      if (!res.ok) return null;
+      if (!res.ok) {
+        loadingPromise = null;
+        return null;
+      }
       const bytes = await res.arrayBuffer();
       const { instance } = await WebAssembly.instantiate(bytes);
       const exports = instance.exports as unknown as OthelloWasmExports;
-      if (typeof exports.othello_best_move !== 'function') return null;
+      if (typeof exports.othello_best_move !== 'function') {
+        loadingPromise = null;
+        return null;
+      }
       cachedExports = exports;
       return cachedExports;
     } catch {
+      loadingPromise = null;
       return null;
     }
   })();
@@ -89,6 +99,7 @@ export async function computeOthelloAiMove(
 ): Promise<OthelloAiResult> {
   const start = performance.now();
 
+  let workerTimedOut = false;
   const worker = getWorker();
   if (worker) {
     const workerResult = await new Promise<{ ok: boolean; move?: number; nodes?: number; timeMs?: number }>(
@@ -96,6 +107,7 @@ export async function computeOthelloAiMove(
         const id = ++workerSeq;
         const timer = window.setTimeout(() => {
           if (pendingWorker.delete(id)) {
+            workerTimedOut = true;
             resetBrokenWorker();
             resolve({ ok: false });
           }
@@ -120,26 +132,29 @@ export async function computeOthelloAiMove(
     }
   }
 
-  const wasm = await loadOthelloWasm();
-  if (wasm) {
-    wasm.othello_reset_board();
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        if (board[r][c] !== 0) {
-          wasm.othello_set_cell(r, c, board[r][c]);
+  // Never block the main UI thread with the same full-depth search after a worker timeout
+  if (!workerTimedOut) {
+    const wasm = await loadOthelloWasm();
+    if (wasm) {
+      wasm.othello_reset_board();
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (board[r][c] !== 0) {
+            wasm.othello_set_cell(r, c, board[r][c]);
+          }
         }
       }
+      const encoded = wasm.othello_best_move(depth, aiPlayer);
+      const nodes = wasm.othello_get_last_nodes();
+      return {
+        row: encoded >= 0 ? Math.floor(encoded / 8) : -1,
+        col: encoded >= 0 ? encoded % 8 : -1,
+        pass: encoded < 0,
+        engine: 'rust-wasm',
+        nodes,
+        timeMs: Math.round((performance.now() - start) * 10) / 10,
+      };
     }
-    const encoded = wasm.othello_best_move(depth, aiPlayer);
-    const nodes = wasm.othello_get_last_nodes();
-    return {
-      row: encoded >= 0 ? Math.floor(encoded / 8) : -1,
-      col: encoded >= 0 ? encoded % 8 : -1,
-      pass: encoded < 0,
-      engine: 'rust-wasm',
-      nodes,
-      timeMs: Math.round((performance.now() - start) * 10) / 10,
-    };
   }
 
   const fallback = othelloFallbackMove(board, aiPlayer);

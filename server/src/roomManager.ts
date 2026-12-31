@@ -167,6 +167,7 @@ export function isGuessMatch(guess: string, secretWord: string): boolean {
   const normalize = (s: string) =>
     s
       .trim()
+      .normalize('NFC')
       .toLowerCase()
       .replace(/[-_]+/g, ' ')
       .replace(/\s+/g, ' ');
@@ -462,6 +463,9 @@ class RoomManager {
       if (p.isSpectator && p.autoSpectator && p.connected && activeCount < room.settings.maxPlayers) {
         p.isSpectator = false;
         p.autoSpectator = false;
+        if (p.isHost || p.id === room.hostPlayerId) {
+          room.settings.hostIsPlayer = true;
+        }
         activeCount += 1;
       }
     }
@@ -694,6 +698,7 @@ class RoomManager {
           endsAt: gs.endsAt,
           eliminatedId: gs.eliminatedId,
           imposterWon: gs.imposterWon,
+          ...(gs.imposterForfeit ? { imposterForfeit: true } : {}),
         };
       } else if (room.gameState.type === 'draw') {
         const gs = room.gameState;

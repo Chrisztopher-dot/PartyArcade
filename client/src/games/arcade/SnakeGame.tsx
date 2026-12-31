@@ -21,7 +21,7 @@ const INITIAL_SNAKE: Point[] = [
 
 export function SnakeGame() {
   const { t } = useI18n();
-  const [status, setStatus] = useState<'idle' | 'playing' | 'dead'>('idle');
+  const [status, setStatus] = useState<'idle' | 'playing' | 'dead' | 'won'>('idle');
   const [snake, setSnake] = useState<Point[]>(INITIAL_SNAKE);
   const [food, setFood] = useState<Point>({ x: 12, y: 8 });
   const [score, setScore] = useState(0);
@@ -62,9 +62,10 @@ export function SnakeGame() {
     }
   }, []);
 
+  const speedMs = Math.max(85, 165 - Math.floor(score / 3) * 8);
+
   useEffect(() => {
     if (status !== 'playing') return;
-    const speedMs = Math.max(85, 165 - Math.floor(score / 3) * 8);
     const id = window.setInterval(() => {
       dirRef.current = nextDirRef.current;
       const res = stepSnake({
@@ -82,24 +83,30 @@ export function SnakeGame() {
       setSnake(res.snake);
       if (res.ate) {
         const nextScore = scoreRef.current + 1;
-        const nextFood = spawnFood(res.snake);
         scoreRef.current = nextScore;
-        foodRef.current = nextFood;
-        soundManager.merge();
         setScore(nextScore);
-        setFood(nextFood);
         if (nextScore > bestRef.current) {
           bestRef.current = nextScore;
           setBest(nextScore);
           writeJson(BEST_KEY, nextScore);
         }
+        if (res.snake.length >= SNAKE_SIZE * SNAKE_SIZE) {
+          setStatus('won');
+          soundManager.fanfare();
+          return;
+        }
+        const nextFood = spawnFood(res.snake);
+        foodRef.current = nextFood;
+        soundManager.merge();
+        setFood(nextFood);
       }
     }, speedMs);
     return () => window.clearInterval(id);
-  }, [score, status]);
+  }, [speedMs, status]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('[role="dialog"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -151,6 +158,7 @@ export function SnakeGame() {
           <p className="text-sm text-slate-400">{t.arcade.snake.hint}</p>
         </div>
         <button
+          aria-pressed={wrapWalls}
           onClick={() => setWrapWalls((w) => !w)}
           className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
             wrapWalls
@@ -213,9 +221,15 @@ export function SnakeGame() {
 
         {status !== 'playing' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/80 p-6 text-center backdrop-blur-sm">
-            {status === 'dead' && (
+            {(status === 'dead' || status === 'won') && (
               <>
-                <p className="font-display text-3xl font-bold text-arcade-coral">{t.arcade.snake.gameOver}</p>
+                <p
+                  className={`font-display text-3xl font-bold ${
+                    status === 'won' ? 'text-arcade-neon' : 'text-arcade-coral'
+                  }`}
+                >
+                  {status === 'won' ? t.arcade.memory.win : t.arcade.snake.gameOver}
+                </p>
                 <p className="mt-1 font-mono text-lg text-white">
                   {t.app.score}: {score}
                 </p>

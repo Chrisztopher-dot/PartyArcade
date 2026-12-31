@@ -10,7 +10,7 @@ export function ReactionOverlay({ reactions }: { reactions: FloatingReaction[] }
       {reactions.map((r) => (
         <div
           key={r.id}
-          className="absolute bottom-20 flex flex-col items-center animate-floatUp"
+          className="absolute bottom-20 -translate-x-1/2 flex flex-col items-center animate-floatUp"
           style={{ left: `${r.x}%` }}
         >
           <span className="text-4xl drop-shadow-lg sm:text-5xl">{r.emoji}</span>

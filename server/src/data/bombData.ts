@@ -198,14 +198,15 @@ const EXTRA_EN_WORDS = [
 function buildDictionary(lang: Language, extra: string[]): Set<string> {
   const set = new Set<string>();
   const add = (raw: string) => {
-    const clean = raw.trim().toLowerCase();
-    if (clean.length >= 2) {
-      set.add(clean);
-      // Also split compound words into parts for helpful coverage
+    const clean = raw.trim().normalize('NFC').toLowerCase();
+    if (clean.length < 3) return;
+    if (clean.includes(' ')) {
       for (const part of clean.split(/\s+/)) {
         if (part.length >= 3) set.add(part);
       }
+      return;
     }
+    set.add(clean);
   };
   for (const w of extra) add(w);
   for (const cat of DRAW_WORDS[lang]) {
@@ -230,7 +231,7 @@ export function pickRandomCombo(lang: Language, previousCombo?: string): string 
 }
 
 export function normalizeBombWord(raw: string): string {
-  return raw.trim().toLowerCase();
+  return raw.trim().normalize('NFC').toLowerCase();
 }
 
 export type BombValidationResult =
@@ -261,7 +262,7 @@ export function validateBombWord(
   if (!re.test(word)) {
     return { ok: false, reason: 'INVALID_CHARS' };
   }
-  const normCombo = combo.trim().toLowerCase();
+  const normCombo = combo.trim().normalize('NFC').toLowerCase();
   if (!word.includes(normCombo)) {
     return { ok: false, reason: 'MISSING_COMBO' };
   }

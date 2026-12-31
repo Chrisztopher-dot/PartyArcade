@@ -111,7 +111,9 @@ export function ImposterView({
           {isTvHost || isSpectator ? (
             <div className="flex flex-col items-center gap-2">
               <EyeOff className="h-8 w-8 text-slate-400" />
-              <p className="text-sm font-semibold text-slate-300">{t.party.imposter.tvHidden}</p>
+              <p className="text-sm font-semibold text-slate-300">
+                {isTvHost ? t.party.imposter.tvHidden : t.party.imposter.spectatorHidden}
+              </p>
             </div>
           ) : game.isImposter ? (
             <>
@@ -201,8 +203,8 @@ export function ImposterView({
                 className="relative flex flex-col items-center gap-1.5 rounded-2xl border-2 border-arcade-border bg-arcade-card p-4 transition-all hover:border-arcade-coral hover:bg-arcade-coral/15 disabled:opacity-60 disabled:cursor-default"
               >
                 {game.votedPlayerIds.includes(p.id) && (
-                  <span className="absolute right-2 top-2 rounded-full bg-arcade-neon/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-neon">
-                    ✓
+                  <span className="absolute right-2 top-2 rounded-full bg-arcade-blue/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-blue">
+                    {t.party.imposter.votedProgress}
                   </span>
                 )}
                 <span className="text-3xl">{p.avatar}</span>
@@ -211,7 +213,7 @@ export function ImposterView({
             ))}
           </div>
           <p className="text-center text-xs text-slate-400" aria-live="polite">
-            {game.votedPlayerIds.length} / {contestants.length} {t.party.imposter.voted}
+            {game.votedPlayerIds.length} / {contestants.length} {t.party.imposter.votedProgress}
           </p>
         </div>
       )}
@@ -229,10 +231,18 @@ export function ImposterView({
           >
             {game.imposterWon ? t.party.imposter.imposterWins : t.party.imposter.crewWins}
           </h2>
-          {!eliminatedPlayer && <p className="text-sm text-arcade-gold">{t.party.imposter.tieNoElim}</p>}
+          {game.imposterForfeit ? (
+            <p className="text-sm text-arcade-gold">{t.party.imposter.imposterForfeitWin}</p>
+          ) : !eliminatedPlayer ? (
+            <p className="text-sm text-arcade-gold">{t.party.imposter.tieNoElim}</p>
+          ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-arcade-coral/40 bg-arcade-coral/10 p-4">
-              <p className="text-xs text-slate-300">{t.party.imposter.imposterWas}</p>
+              <p className="text-xs text-slate-300">
+                {imposterPlayers.length > 1
+                  ? t.party.imposter.impostersWere
+                  : t.party.imposter.imposterWas}
+              </p>
               <p className="mt-1 font-display text-xl font-bold text-white">
                 {imposterPlayers.map((ip) => `${ip.avatar} ${ip.name}`).join(', ')}
               </p>
@@ -244,19 +254,23 @@ export function ImposterView({
           </div>
 
           <div className="space-y-1.5 text-left">
-            {contestants.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between rounded-xl bg-arcade-card px-4 py-2 text-sm"
-              >
-                <span>
-                  {p.avatar} <strong className="text-white">{p.name}</strong>
-                </span>
-                <span className="font-mono text-arcade-blue">
-                  {game.voteCounts[p.id] ?? 0} {t.party.likely.votes} · {p.score} {t.app.points}
-                </span>
-              </div>
-            ))}
+            {contestants.map((p) => {
+              const count = game.voteCounts[p.id] ?? 0;
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between rounded-xl bg-arcade-card px-4 py-2 text-sm"
+                >
+                  <span>
+                    {p.avatar} <strong className="text-white">{p.name}</strong>
+                  </span>
+                  <span className="font-mono text-arcade-blue">
+                    {count} {count === 1 ? t.party.likely.vote : t.party.likely.votes} · {p.score}{' '}
+                    {t.app.points}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           {isHost && (

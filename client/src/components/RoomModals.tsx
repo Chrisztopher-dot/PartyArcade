@@ -46,11 +46,11 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !busy) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, open]);
+  }, [busy, onClose, open]);
 
   if (!open) return null;
 
@@ -77,7 +77,9 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
       role="dialog"
       aria-modal="true"
       aria-labelledby="host-modal-title"
-      onClick={onClose}
+      onClick={() => {
+        if (!busy) onClose();
+      }}
     >
       <form
         onSubmit={handleSubmit}
@@ -111,6 +113,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
         <div className="mb-4 grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            aria-pressed={hostIsPlayer}
             onClick={() => setHostIsPlayer(true)}
             className={`rounded-xl border p-3 text-left transition-all ${
               hostIsPlayer
@@ -124,6 +127,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
           </button>
           <button
             type="button"
+            aria-pressed={!hostIsPlayer}
             onClick={() => setHostIsPlayer(false)}
             className={`rounded-xl border p-3 text-left transition-all ${
               !hostIsPlayer
@@ -143,6 +147,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
             <button
               key={lang}
               type="button"
+              aria-pressed={roomLang === lang}
               onClick={() => setRoomLang(lang)}
               className={`rounded-xl border py-2 text-sm font-bold transition-all ${
                 roomLang === lang
@@ -161,6 +166,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
             <button
               key={em}
               type="button"
+              aria-pressed={avatar === em}
               onClick={() => setAvatar(em)}
               className={`flex h-10 w-10 items-center justify-center rounded-xl border text-xl transition-all ${
                 avatar === em
@@ -204,7 +210,8 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
   const [avatar, setAvatar] = useState(() => getSavedProfile().avatar || AVATARS[2]);
 
   useEffect(() => {
-    if (initialCode) setRoomCode(initialCode.toUpperCase().slice(0, 4));
+    if (!open) return;
+    setRoomCode(initialCode ? initialCode.toUpperCase().slice(0, 4) : '');
   }, [initialCode, open]);
 
   useEffect(() => {
@@ -223,11 +230,11 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !busy) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, open]);
+  }, [busy, onClose, open]);
 
   if (!open) return null;
 
@@ -252,7 +259,9 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
       role="dialog"
       aria-modal="true"
       aria-labelledby="join-modal-title"
-      onClick={onClose}
+      onClick={() => {
+        if (!busy) onClose();
+      }}
     >
       <form
         onSubmit={handleSubmit}
@@ -304,6 +313,7 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
             <button
               key={em}
               type="button"
+              aria-pressed={avatar === em}
               onClick={() => setAvatar(em)}
               className={`flex h-10 w-10 items-center justify-center rounded-xl border text-xl transition-all ${
                 avatar === em

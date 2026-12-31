@@ -131,7 +131,7 @@ function PartyArcadeApp() {
       setJoinModalOpen(true);
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('room');
-      window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+      window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     }
   }, [party.roomState]);
 
@@ -217,12 +217,21 @@ function PartyArcadeApp() {
         </div>
       )}
 
-      {party.error === 'KICKED' && !inPartyRoom && (
+      {(party.error === 'KICKED' || party.error === 'SESSION_EXPIRED') && !inPartyRoom && (
         <div
           aria-live="polite"
-          className="bg-arcade-coral/15 border-b border-arcade-coral/40 py-2 text-center text-xs font-semibold text-arcade-coral"
+          className="flex items-center justify-center gap-3 bg-arcade-coral/15 border-b border-arcade-coral/40 py-2 px-4 text-center text-xs font-semibold text-arcade-coral"
         >
-          {t.party.kickedNotice}
+          <span>
+            {party.error === 'KICKED' ? t.party.kickedNotice : t.party.errors.SESSION_EXPIRED}
+          </span>
+          <button
+            type="button"
+            onClick={() => party.setError(null)}
+            className="underline opacity-80 hover:opacity-100"
+          >
+            {t.app.close}
+          </button>
         </div>
       )}
 
@@ -235,9 +244,20 @@ function PartyArcadeApp() {
       {inPartyRoom && !party.connected && !party.reconnecting && (
         <div
           role="alert"
-          className="bg-arcade-gold/15 border-b border-arcade-gold/40 py-2 text-center text-xs font-semibold text-arcade-gold"
+          className="flex items-center justify-center gap-3 bg-arcade-gold/15 border-b border-arcade-gold/40 py-2 px-4 text-center text-xs font-semibold text-arcade-gold"
         >
-          {t.party.disconnectedBanner}
+          <span>
+            {party.reconnectFailed ? t.party.errors.CONNECTION_ERROR : t.party.disconnectedBanner}
+          </span>
+          {party.reconnectFailed && (
+            <button
+              type="button"
+              onClick={party.retryConnect}
+              className="rounded-lg border border-arcade-gold/50 bg-arcade-gold/20 px-2.5 py-0.5 text-[11px] font-bold hover:bg-arcade-gold/30"
+            >
+              {t.app.playAgain}
+            </button>
+          )}
         </div>
       )}
 

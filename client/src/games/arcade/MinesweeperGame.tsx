@@ -135,6 +135,7 @@ export function MinesweeperGame() {
           {mineCount - flagsUsed}
         </div>
         <button
+          aria-pressed={flagMode}
           onClick={() => setFlagMode((f) => !f)}
           className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 ${
             flagMode

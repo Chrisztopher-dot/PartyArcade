@@ -82,6 +82,7 @@ export interface ImposterGameState {
   endsAt: number;
   eliminatedId: string | null;
   imposterWon: boolean | null;
+  imposterForfeit?: boolean;
   wordRevealed: boolean;
 }
 
@@ -279,6 +280,7 @@ export interface PublicImposterState {
   endsAt: number;
   eliminatedId: string | null;
   imposterWon: boolean | null;
+  imposterForfeit?: boolean;
 }
 
 export interface PublicDrawState {

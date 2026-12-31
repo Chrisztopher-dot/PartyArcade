@@ -38,10 +38,15 @@ export function ReflexGame() {
   const spawnTimeoutRef = useRef<number | null>(null);
   const startTimeRef = useRef(0);
   const phaseRef = useRef<'idle' | 'playing' | 'done'>('idle');
+  const comboRef = useRef(0);
 
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  useEffect(() => {
+    comboRef.current = combo;
+  }, [combo]);
 
   const clearSpawnTimer = () => {
     if (spawnTimeoutRef.current !== null) {
@@ -54,6 +59,7 @@ export function ReflexGame() {
     if (phaseRef.current !== 'playing') return;
     if (isMissFromTimeout) {
       setMisses((m) => m + 1);
+      comboRef.current = 0;
       setCombo(0);
     }
 
@@ -83,6 +89,7 @@ export function ReflexGame() {
     phaseRef.current = 'playing';
     setTimeLeft(GAME_DURATION);
     setScore(0);
+    comboRef.current = 0;
     setCombo(0);
     setMaxCombo(0);
     setHits(0);
@@ -125,10 +132,11 @@ export function ReflexGame() {
 
   const handleHit = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (phase !== 'playing') return;
+    if (phaseRef.current !== 'playing') return;
     clearSpawnTimer();
 
-    const nextCombo = combo + 1;
+    const nextCombo = comboRef.current + 1;
+    comboRef.current = nextCombo;
     const pts = calculateReflexHitScore(nextCombo);
     setCombo(nextCombo);
     setMaxCombo((m) => Math.max(m, nextCombo));
@@ -143,8 +151,9 @@ export function ReflexGame() {
   };
 
   const handleArenaMiss = () => {
-    if (phase !== 'playing') return;
+    if (phaseRef.current !== 'playing') return;
     setMisses((m) => m + 1);
+    comboRef.current = 0;
     setCombo(0);
     soundManager.wrong();
   };

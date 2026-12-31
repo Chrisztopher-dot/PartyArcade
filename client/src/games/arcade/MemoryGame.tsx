@@ -25,6 +25,18 @@ export function MemoryGame() {
   const [streak, setStreak] = useState(() => getStreak(DAILY_STREAK_KEY));
   const [locked, setLocked] = useState(false);
   const mismatchTimerRef = useRef<number | null>(null);
+  const flippedRef = useRef<number[]>(flipped);
+  const matchedRef = useRef<number[]>(matched);
+  const movesRef = useRef<number>(moves);
+  const lockedRef = useRef<boolean>(locked);
+  const bestMovesRef = useRef<number | null>(bestMoves);
+  const deckRef = useRef<MemoryCard[]>(deck);
+  flippedRef.current = flipped;
+  matchedRef.current = matched;
+  movesRef.current = moves;
+  lockedRef.current = locked;
+  bestMovesRef.current = bestMoves;
+  deckRef.current = deck;
 
   const clearMismatchTimer = useCallback(() => {
     if (mismatchTimerRef.current !== null) {
@@ -49,7 +61,13 @@ export function MemoryGame() {
     clearMismatchTimer();
     setDailyMode(isDaily);
     const seed = isDaily ? hashSeed(`memory:${getTodayKey()}`) : undefined;
-    setDeck(createMemoryDeck(seed));
+    const nextDeck = createMemoryDeck(seed);
+    deckRef.current = nextDeck;
+    flippedRef.current = [];
+    matchedRef.current = [];
+    movesRef.current = 0;
+    lockedRef.current = false;
+    setDeck(nextDeck);
     setFlipped([]);
     setMatched([]);
     setMoves(0);
@@ -60,27 +78,42 @@ export function MemoryGame() {
   }, [clearMismatchTimer]);
 
   const handleFlip = (index: number) => {
-    if (locked || won || flipped.includes(index) || matched.includes(index)) return;
+    const curDeck = deckRef.current;
+    const curFlipped = flippedRef.current;
+    const curMatched = matchedRef.current;
+    if (
+      lockedRef.current ||
+      curMatched.length === curDeck.length ||
+      curFlipped.includes(index) ||
+      curMatched.includes(index)
+    ) {
+      return;
+    }
     if (!started) setStarted(true);
     soundManager.click();
 
-    const nextFlipped = [...flipped, index];
+    const nextFlipped = [...curFlipped, index];
+    flippedRef.current = nextFlipped;
     setFlipped(nextFlipped);
 
     if (nextFlipped.length === 2) {
-      const nextMoves = moves + 1;
+      const nextMoves = movesRef.current + 1;
+      movesRef.current = nextMoves;
       setMoves(nextMoves);
       const [a, b] = nextFlipped;
 
-      if (deck[a].symbol === deck[b].symbol) {
-        const nextMatched = [...matched, a, b];
+      if (curDeck[a].symbol === curDeck[b].symbol) {
+        const nextMatched = [...curMatched, a, b];
+        matchedRef.current = nextMatched;
+        flippedRef.current = [];
         setMatched(nextMatched);
         setFlipped([]);
         soundManager.correct();
 
-        if (nextMatched.length === deck.length) {
+        if (nextMatched.length === curDeck.length) {
           soundManager.fanfare();
-          if (bestMoves === null || nextMoves < bestMoves) {
+          if (bestMovesRef.current === null || nextMoves < bestMovesRef.current) {
+            bestMovesRef.current = nextMoves;
             setBestMoves(nextMoves);
             writeJson(BEST_MOVES_KEY, nextMoves);
           }
@@ -90,10 +123,13 @@ export function MemoryGame() {
           }
         }
       } else {
+        lockedRef.current = true;
         setLocked(true);
         clearMismatchTimer();
         mismatchTimerRef.current = window.setTimeout(() => {
           mismatchTimerRef.current = null;
+          flippedRef.current = [];
+          lockedRef.current = false;
           setFlipped([]);
           setLocked(false);
         }, 650);

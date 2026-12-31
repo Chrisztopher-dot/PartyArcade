@@ -277,11 +277,15 @@ export function startNextLevel(state: BreakerState): BreakerState {
   };
 }
 
-export function launchStuckBalls(state: BreakerState, angleJitter = 0.22): void {
+export function launchStuckBalls(
+  state: BreakerState,
+  angleJitter = 0.22,
+  rng: () => number = Math.random
+): void {
   const speed = getBallSpeedForLevel(state.level);
   for (const ball of state.balls) {
     if (!ball.stuck) continue;
-    const offset = (Math.random() - 0.5) * angleJitter * 2;
+    const offset = (rng() - 0.5) * angleJitter * 2;
     const angle = -Math.PI / 2 + offset;
     ball.vx = Math.cos(angle) * speed;
     ball.vy = Math.sin(angle) * speed;

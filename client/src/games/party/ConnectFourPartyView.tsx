@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useI18n } from '../../i18n/LanguageContext';
 import type { PublicC4State, PublicRoomState } from '../../types';
 import { soundManager } from '../../utils/soundManager';
@@ -30,6 +31,11 @@ export function ConnectFourPartyView({
   const winnerPlayer = game.winnerId ? room.players.find((p) => p.id === game.winnerId) : null;
   const isMyTurn = game.stage === 'playing' && game.turnPlayerId === playerId;
   const isCompetitor = playerId === game.player1Id || playerId === game.player2Id;
+  const submittedTurnRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    submittedTurnRef.current = null;
+  }, [game.turnPlayerId, game.board]);
 
   const isWinCell = (r: number, c: number) => game.winLine.some(([wr, wc]) => wr === r && wc === c);
 
@@ -91,10 +97,14 @@ export function ConnectFourPartyView({
                 type="button"
                 disabled={!isMyTurn || game.board[0][c] !== 0}
                 onClick={() => {
+                  if (!isMyTurn || submittedTurnRef.current === `${game.turnPlayerId}:${game.board.flat().filter(Boolean).length}`) return;
+                  submittedTurnRef.current = `${game.turnPlayerId}:${game.board.flat().filter(Boolean).length}`;
                   soundManager.pop();
                   onMove(c);
                 }}
-                aria-label={`${t.party.c4.columnAria} ${c + 1}`}
+                aria-label={`${t.party.c4.columnAria} ${c + 1}, R${r + 1}${
+                  cell === 1 ? ' (●)' : cell === 2 ? ' (◆)' : ''
+                }`}
                 className={`flex aspect-square items-center justify-center rounded-full border-2 transition-all ${
                   isWinCell(r, c)
                     ? 'border-white ring-2 ring-arcade-neon scale-105'

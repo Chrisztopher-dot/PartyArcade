@@ -25,14 +25,21 @@ async function ensureWasm(): Promise<WasmExports | null> {
   loadingPromise = (async () => {
     try {
       const res = await fetch('/wasm/party_engine.wasm');
-      if (!res.ok) return null;
+      if (!res.ok) {
+        loadingPromise = null;
+        return null;
+      }
       const bytes = await res.arrayBuffer();
       const { instance } = await WebAssembly.instantiate(bytes);
       const exports = instance.exports as unknown as WasmExports;
-      if (typeof exports.best_move !== 'function') return null;
+      if (typeof exports.best_move !== 'function') {
+        loadingPromise = null;
+        return null;
+      }
       cachedExports = exports;
       return cachedExports;
     } catch {
+      loadingPromise = null;
       return null;
     }
   })();

@@ -191,6 +191,11 @@ app.post('/api/packs/preset', apiLimiter, async (req, res) => {
       res.status(auth.status).json({ ok: false, error: auth.error });
       return;
     }
+    const targetRoom = await roomManager.getRoom(parsed.data.roomCode);
+    if (targetRoom?.phase === 'playing') {
+      res.status(409).json({ ok: false, error: 'GAME_IN_PROGRESS' });
+      return;
+    }
   }
   const result = await loadPresetPack(parsed.data);
   if (!result.ok) {
@@ -218,6 +223,11 @@ app.post('/api/packs/generate', generatePackLimiter, async (req, res) => {
   );
   if (!auth.ok) {
     res.status(auth.status).json({ ok: false, error: auth.error });
+    return;
+  }
+  const targetRoom = await roomManager.getRoom(parsed.data.roomCode);
+  if (targetRoom?.phase === 'playing') {
+    res.status(409).json({ ok: false, error: 'GAME_IN_PROGRESS' });
     return;
   }
   const result = await generateThemedPack(parsed.data);
@@ -297,6 +307,20 @@ app.post('/api/packs/share/:code/apply', apiLimiter, async (req, res) => {
   );
   if (!auth.ok) {
     res.status(auth.status).json({ ok: false, error: auth.error });
+    return;
+  }
+  const targetRoom = await roomManager.getRoom(bodyParsed.data.roomCode);
+  if (targetRoom?.phase === 'playing') {
+    res.status(409).json({ ok: false, error: 'GAME_IN_PROGRESS' });
+    return;
+  }
+  const previewPack = await getSharedPack(codeParsed.data);
+  if (!previewPack) {
+    res.status(404).json({ ok: false, error: 'PACK_NOT_FOUND' });
+    return;
+  }
+  if (targetRoom && previewPack.language !== targetRoom.settings.language) {
+    res.status(409).json({ ok: false, error: 'LANGUAGE_MISMATCH' });
     return;
   }
   const pack = await applySharedPackToRoom(codeParsed.data, bodyParsed.data.roomCode);

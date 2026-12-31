@@ -22,7 +22,7 @@ import {
   saveDailyGhostIfBest,
   type GhostRun,
 } from '../../utils/challengeReplay';
-import { getTodayKey, hashSeed } from '../../utils/dailySeed';
+import { createSeededRng, getTodayKey, hashSeed } from '../../utils/dailySeed';
 import { copyText } from '../../utils/clipboard';
 import { soundManager } from '../../utils/soundManager';
 import { readJson, writeJson } from '../../utils/storage';
@@ -75,12 +75,26 @@ export function CyberBreakerGame() {
   const [dailyMode, setDailyMode] = useState(() => Boolean(initialChallenge.current));
   const [seedKey, setSeedKey] = useState<string>(() => initialChallenge.current?.seed ?? getTodayKey());
   const [ghostTarget, setGhostTarget] = useState<number | null>(() => initialChallenge.current?.targetScore ?? null);
-  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() => getDailyGhost('breaker'));
+  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() =>
+    getDailyGhost('breaker', initialChallenge.current?.seed ?? getTodayKey())
+  );
   const [challengeCopied, setChallengeCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
   const dailyModeRef = useRef(dailyMode);
   const seedKeyRef = useRef(seedKey);
+  const runRngRef = useRef<(() => number) | null>(
+    initialChallenge.current
+      ? createSeededRng(hashSeed(`breaker:sim:${initialChallenge.current.seed}`))
+      : null
+  );
   dailyModeRef.current = dailyMode;
   seedKeyRef.current = seedKey;
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<BreakerState>(
@@ -108,21 +122,26 @@ export function CyberBreakerGame() {
     hasStuckBall: true,
   }));
 
-  const syncHud = useCallback((s: BreakerState) => {
+  const persistDailyGhost = useCallback((s: BreakerState) => {
+    if (!dailyModeRef.current || s.score <= 0) return;
+    const saved = saveDailyGhostIfBest({
+      game: 'breaker',
+      seed: seedKeyRef.current,
+      score: s.score,
+      dateKey: seedKeyRef.current,
+      meta: { level: s.level, maxCombo: s.maxCombo },
+      savedAt: Date.now(),
+    });
+    if (saved.saved) setDailyGhost(saved.best);
+  }, []);
+
+  const syncHud = useCallback((s: BreakerState, persistGhost = false) => {
     if (s.score > bestRef.current) {
       bestRef.current = s.score;
       writeJson(BEST_KEY, s.score);
     }
-    if (dailyModeRef.current && s.score > 0) {
-      const saved = saveDailyGhostIfBest({
-        game: 'breaker',
-        seed: seedKeyRef.current,
-        score: s.score,
-        dateKey: seedKeyRef.current,
-        meta: { level: s.level, maxCombo: s.maxCombo },
-        savedAt: Date.now(),
-      });
-      if (saved.saved) setDailyGhost(saved.best);
+    if (persistGhost) {
+      persistDailyGhost(s);
     }
     setHud({
       status: s.status,
@@ -138,7 +157,13 @@ export function CyberBreakerGame() {
       shieldTimer: s.shieldTimer,
       hasStuckBall: s.balls.some((b) => b.stuck),
     });
-  }, []);
+  }, [persistDailyGhost]);
+
+  useEffect(() => {
+    return () => {
+      persistDailyGhost(stateRef.current);
+    };
+  }, [persistDailyGhost]);
 
   const handleEvents = useCallback((events: BreakerEvent[], combo: number) => {
     if (events.includes('gameOver')) soundManager.wrong();
@@ -161,8 +186,9 @@ export function CyberBreakerGame() {
     const next = createInitialBreakerState(1, isDaily ? hashSeed(`breaker:${key}`) : undefined);
     next.status = 'playing';
     stateRef.current = next;
+    runRngRef.current = isDaily ? createSeededRng(hashSeed(`breaker:sim:${key}`)) : null;
     targetXRef.current = WORLD_W / 2;
-    launchStuckBalls(next);
+    launchStuckBalls(next, 0.22, runRngRef.current ?? Math.random);
     soundManager.click();
     syncHud(next);
   }, [syncHud]);
@@ -182,7 +208,11 @@ export function CyberBreakerGame() {
     if (ok) {
       setChallengeCopied(true);
       soundManager.correct();
-      window.setTimeout(() => setChallengeCopied(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setChallengeCopied(false);
+      }, 1800);
     }
   };
 
@@ -190,7 +220,7 @@ export function CyberBreakerGame() {
     const next = startNextLevel(stateRef.current);
     stateRef.current = next;
     targetXRef.current = WORLD_W / 2;
-    launchStuckBalls(next);
+    launchStuckBalls(next, 0.22, runRngRef.current ?? Math.random);
     soundManager.click();
     syncHud(next);
   }, [syncHud]);
@@ -199,7 +229,7 @@ export function CyberBreakerGame() {
     const s = stateRef.current;
     if (s.status === 'playing') {
       s.status = 'paused';
-      syncHud(s);
+      syncHud(s, true);
     } else if (s.status === 'paused') {
       s.status = 'playing';
       syncHud(s);
@@ -213,7 +243,7 @@ export function CyberBreakerGame() {
     } else if (s.status === 'levelClear') {
       advanceLevel();
     } else if (s.status === 'playing' && s.balls.some((b) => b.stuck)) {
-      launchStuckBalls(s);
+      launchStuckBalls(s, 0.22, runRngRef.current ?? Math.random);
       soundManager.pop();
       syncHud(s);
     } else if (s.status === 'paused') {
@@ -224,19 +254,28 @@ export function CyberBreakerGame() {
   // Keyboard controls (never hijack buttons, links, inputs, or open dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('[role="dialog"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const isControlFocused = tag === 'BUTTON' || tag === 'A';
 
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
         keysRef.current.left = true;
-      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      } else if (e.key === 'a' || e.key === 'A') {
+        keysRef.current.left = true;
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        keysRef.current.right = true;
+      } else if (e.key === 'd' || e.key === 'D') {
         keysRef.current.right = true;
       } else if ((e.key === ' ' || e.key === 'Enter') && !isControlFocused) {
         e.preventDefault();
+        if (e.repeat) return;
         handleLaunchOrAction();
       } else if ((e.key === 'p' || e.key === 'P') && !isControlFocused) {
+        if (e.repeat) return;
         togglePause();
       }
     };
@@ -287,10 +326,11 @@ export function CyberBreakerGame() {
       if (keysRef.current.right) targetXRef.current += keySpeed * dt;
       targetXRef.current = Math.max(0, Math.min(WORLD_W, targetXRef.current));
 
-      const events = stepBreaker(s, dt, targetXRef.current);
+      const events = stepBreaker(s, dt, targetXRef.current, runRngRef.current ?? Math.random);
       if (events.length > 0) {
         handleEvents(events, s.combo);
-        syncHud(s);
+        const persist = events.includes('gameOver') || events.includes('levelClear');
+        syncHud(s, persist);
       } else if (s.status === 'playing') {
         hudTimer += dt;
         if (hudTimer >= 0.12) {

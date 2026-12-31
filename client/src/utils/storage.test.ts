@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   exportProgressBackup,
   getSavedProfile,
+  getStreak,
   importProgressBackup,
+  recordDailyCompletion,
   saveProfile,
 } from './storage';
 
@@ -61,5 +63,21 @@ describe('Player profile & progress backup', () => {
     // Direct corrupted localStorage should never throw on read
     mockStorage.set('partyarcade:profile', 'null');
     expect(getSavedProfile()).toEqual({ name: '', avatar: '🎮' });
+  });
+
+  it('resets stale current streak after missed days while preserving best', () => {
+    const key = 'partyarcade:test:streak';
+    const day1 = new Date('2026-12-01T12:00:00Z');
+    const day2 = new Date('2026-12-02T12:00:00Z');
+    const day5 = new Date('2026-12-05T12:00:00Z');
+
+    recordDailyCompletion(key, day1);
+    expect(recordDailyCompletion(key, day2).current).toBe(2);
+    expect(getStreak(key, day2).current).toBe(2);
+    expect(getStreak(key, day5)).toEqual({
+      current: 0,
+      best: 2,
+      lastDate: '2026-12-02',
+    });
   });
 });

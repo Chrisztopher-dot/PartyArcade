@@ -19,7 +19,7 @@ import {
   saveDailyGhostIfBest,
   type GhostRun,
 } from '../../utils/challengeReplay';
-import { getTodayKey, hashSeed } from '../../utils/dailySeed';
+import { createSeededRng, getTodayKey, hashSeed } from '../../utils/dailySeed';
 import { build2048ShareText } from '../../utils/shareText';
 import { copyText } from '../../utils/clipboard';
 import { soundManager } from '../../utils/soundManager';
@@ -50,11 +50,19 @@ export function Game2048() {
   const { language, t } = useI18n();
   const initialChallenge = useRef(readChallengeFromLocation('2048'));
   const [challengeSeed, setChallengeSeed] = useState<string>(() => initialChallenge.current?.seed ?? getTodayKey());
+  const [activeChallengeTarget, setActiveChallengeTarget] = useState<number | null>(
+    () => initialChallenge.current?.targetScore ?? null
+  );
   const [ghostTarget, setGhostTarget] = useState<number | null>(() => {
     if (initialChallenge.current) return initialChallenge.current.targetScore;
     return null;
   });
   const [dailyMode, setDailyMode] = useState(() => Boolean(initialChallenge.current));
+  const runRngRef = useRef<(() => number) | null>(
+    initialChallenge.current
+      ? createSeededRng(hashSeed(`2048:moves:${initialChallenge.current.seed}`))
+      : null
+  );
   const [grid, setGrid] = useState<Grid>(() =>
     initialChallenge.current
       ? init2048Board(hashSeed(`2048:${initialChallenge.current.seed}`))
@@ -63,8 +71,11 @@ export function Game2048() {
   const [score, setScore] = useState(0);
   const [moves, setMoves] = useState(0);
   const [best, setBest] = useState<number>(() => readJson(BEST_KEY, 0));
-  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() => getDailyGhost('2048'));
+  const [dailyGhost, setDailyGhost] = useState<GhostRun | null>(() =>
+    getDailyGhost('2048', initialChallenge.current?.seed ?? getTodayKey())
+  );
   const [challengeCopied, setChallengeCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
   const [streak, setStreak] = useState(() => getStreak(DAILY_STREAK_KEY));
   const [won, setWon] = useState(false);
   const [keepPlaying, setKeepPlaying] = useState(false);
@@ -80,27 +91,48 @@ export function Game2048() {
   movesRef.current = moves;
   bestRef.current = best;
 
-  const startNewGame = useCallback((isDaily: boolean) => {
-    setDailyMode(isDaily);
-    const seedStr = getTodayKey();
-    setChallengeSeed(seedStr);
-    const existingGhost = isDaily ? getDailyGhost('2048', seedStr) : null;
-    setDailyGhost(existingGhost);
-    setGhostTarget(isDaily && existingGhost ? existingGhost.score : null);
-    const seed = isDaily ? hashSeed(`2048:${seedStr}`) : undefined;
-    const freshGrid = init2048Board(seed);
-    gridRef.current = freshGrid;
-    scoreRef.current = 0;
-    movesRef.current = 0;
-    setGrid(freshGrid);
-    setScore(0);
-    setMoves(0);
-    setPrevSnapshot(null);
-    setWon(false);
-    setKeepPlaying(false);
-    setGameOver(false);
-    soundManager.click();
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
   }, []);
+
+  const startNewGame = useCallback(
+    (isDaily: boolean, options?: { resetToToday?: boolean }) => {
+      setDailyMode(isDaily);
+      const keepChallenge =
+        isDaily && !options?.resetToToday && activeChallengeTarget !== null && Boolean(challengeSeed);
+      const seedStr = keepChallenge ? challengeSeed : getTodayKey();
+      setChallengeSeed(seedStr);
+      if (!keepChallenge) {
+        setActiveChallengeTarget(null);
+      }
+      const existingGhost = isDaily ? getDailyGhost('2048', seedStr) : null;
+      setDailyGhost(existingGhost);
+      setGhostTarget(
+        keepChallenge
+          ? activeChallengeTarget
+          : isDaily && existingGhost
+            ? existingGhost.score
+            : null
+      );
+      const seed = isDaily ? hashSeed(`2048:${seedStr}`) : undefined;
+      runRngRef.current = isDaily ? createSeededRng(hashSeed(`2048:moves:${seedStr}`)) : null;
+      const freshGrid = init2048Board(seed);
+      gridRef.current = freshGrid;
+      scoreRef.current = 0;
+      movesRef.current = 0;
+      setGrid(freshGrid);
+      setScore(0);
+      setMoves(0);
+      setPrevSnapshot(null);
+      setWon(false);
+      setKeepPlaying(false);
+      setGameOver(false);
+      soundManager.click();
+    },
+    [activeChallengeTarget, challengeSeed]
+  );
 
   const handleCopyChallenge = async () => {
     const runScore = Math.max(score, dailyGhost?.score ?? 0);
@@ -117,7 +149,11 @@ export function Game2048() {
     if (ok) {
       setChallengeCopied(true);
       soundManager.correct();
-      window.setTimeout(() => setChallengeCopied(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setChallengeCopied(false);
+      }, 1800);
     }
   };
 
@@ -147,7 +183,7 @@ export function Game2048() {
 
       const prevScore = scoreRef.current;
       const prevMoves = movesRef.current;
-      const nextGrid = addRandomTile(result.grid);
+      const nextGrid = addRandomTile(result.grid, runRngRef.current ?? Math.random);
       const nextScore = prevScore + result.gained;
       const nextMoves = prevMoves + 1;
       const maxTile = getMaxTile(nextGrid);
@@ -211,6 +247,7 @@ export function Game2048() {
         handleUndo();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const keyMap: Record<string, Direction> = {
         ArrowLeft: 'left',
         ArrowRight: 'right',
@@ -261,7 +298,8 @@ export function Game2048() {
         </div>
         <div className="flex items-center gap-1.5 rounded-xl border border-arcade-border bg-arcade-card p-1">
           <button
-            onClick={() => startNewGame(false)}
+            aria-pressed={!dailyMode}
+            onClick={() => startNewGame(false, { resetToToday: true })}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
               !dailyMode ? 'bg-arcade-blue text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
@@ -269,7 +307,8 @@ export function Game2048() {
             {t.arcade.freePlay}
           </button>
           <button
-            onClick={() => startNewGame(true)}
+            aria-pressed={dailyMode}
+            onClick={() => startNewGame(true, { resetToToday: true })}
             className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
               dailyMode ? 'bg-arcade-neon text-slate-950' : 'text-slate-300 hover:text-white'
             }`}

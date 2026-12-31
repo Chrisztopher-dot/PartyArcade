@@ -225,7 +225,9 @@ export function ConnectFourGame({ onPlayOnline }: ConnectFourGameProps) {
                 type="button"
                 disabled={Boolean(winner || isDraw || thinking)}
                 onClick={() => void handleColumnClick(c)}
-                aria-label={`${t.arcade.c4.columnAria} ${c + 1}`}
+                aria-label={`${t.arcade.c4.columnAria} ${c + 1}, R${r + 1}${
+                  cell === 1 ? ' (●)' : cell === 2 ? ' (◆)' : ''
+                }`}
                 className={`flex aspect-square items-center justify-center rounded-full border-2 transition-transform touch-manipulation ${
                   cell === 0
                     ? 'border-arcade-border bg-arcade-bg/85 hover:border-arcade-blue/60'

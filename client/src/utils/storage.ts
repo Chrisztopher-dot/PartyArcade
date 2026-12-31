@@ -143,22 +143,33 @@ export interface StreakData {
   lastDate: string | null;
 }
 
-export function getStreak(key: string): StreakData {
+export function getStreak(key: string, date: Date = new Date()): StreakData {
   const raw = readJson<unknown>(key, null);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { current: 0, best: 0, lastDate: null };
   }
   const obj = raw as Record<string, unknown>;
+  const rawCurrent =
+    typeof obj.current === 'number' && Number.isFinite(obj.current) && obj.current >= 0 ? obj.current : 0;
+  const best = typeof obj.best === 'number' && Number.isFinite(obj.best) && obj.best >= 0 ? obj.best : 0;
+  const lastDate = typeof obj.lastDate === 'string' ? obj.lastDate : null;
+
+  const today = getTodayKey(date);
+  const yesterdayDate = new Date(date);
+  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+  const yesterday = getTodayKey(yesterdayDate);
+  const isActive = lastDate === today || lastDate === yesterday;
+
   return {
-    current: typeof obj.current === 'number' && Number.isFinite(obj.current) && obj.current >= 0 ? obj.current : 0,
-    best: typeof obj.best === 'number' && Number.isFinite(obj.best) && obj.best >= 0 ? obj.best : 0,
-    lastDate: typeof obj.lastDate === 'string' ? obj.lastDate : null,
+    current: isActive ? rawCurrent : 0,
+    best,
+    lastDate,
   };
 }
 
 export function recordDailyCompletion(key: string, date: Date = new Date()): StreakData {
   const today = getTodayKey(date);
-  const current = getStreak(key);
+  const current = getStreak(key, date);
   if (current.lastDate === today) return current;
 
   const yesterdayDate = new Date(date);

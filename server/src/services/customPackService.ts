@@ -92,6 +92,10 @@ export async function getRoomCustomWords(roomCode: string, kind: 'imposter' | 'd
   }
 }
 
+export async function clearRoomCustomTrivia(roomCode: string): Promise<void> {
+  await redisStore.del(`${CUSTOM_TRIVIA_PREFIX}${roomCode.toUpperCase()}`);
+}
+
 export async function clearRoomCustomWords(roomCode: string): Promise<void> {
   const upper = roomCode.toUpperCase();
   await Promise.all([

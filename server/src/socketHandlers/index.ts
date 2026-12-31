@@ -43,6 +43,7 @@ import { getRemoteContentPack } from '../services/contentPackService.js';
 import { pickFreshDrawWord, pickFreshImposterWord, pickFreshItems } from '../services/contentRotation.js';
 import {
   clearRoomCustomPacks,
+  clearRoomCustomTrivia,
   clearRoomCustomWords,
   getRoomCustomTrivia,
   getRoomCustomWords,
@@ -576,6 +577,22 @@ async function advanceTriviaUnlocked(
   if (expectedRound !== undefined && gs.round !== expectedRound) return;
 
   if (gs.stage === 'question') {
+    // Apply pending round scores/streaks on reveal so live room:state never leaks answers early
+    const durationMs = gs.roundDurationMs ?? 15_000;
+    for (const [playerId, ans] of Object.entries(gs.answers)) {
+      const player = room.players.find((p) => p.id === playerId);
+      if (!player) continue;
+      if (ans.optionIndex === gs.correctIndex && ans.points > 0) {
+        player.score += ans.points;
+        player.streak += 1;
+        const remainingAtAnswer = Math.max(0, gs.roundEndsAt - ans.answeredAt);
+        if (remainingAtAnswer > durationMs * 0.7) {
+          player.stats.fastAnswers += 1;
+        }
+      } else {
+        player.streak = 0;
+      }
+    }
     gs.stage = 'reveal';
     gs.roundEndsAt = Date.now() + TRIVIA_REVEAL_MS;
     await roomManager.saveRoom(room);
@@ -685,6 +702,7 @@ async function finalizeImposterVoteUnlocked(io: Server, roomCode: string, crewFo
 
   const imposterWon = crewForfeitWin ? false : !eliminatedId || !imposterIds.includes(eliminatedId);
   gs.eliminatedId = crewForfeitWin ? null : eliminatedId;
+  gs.imposterForfeit = crewForfeitWin ? true : false;
   gs.imposterWon = imposterWon;
   gs.wordRevealed = true;
   gs.stage = 'results';
@@ -1036,10 +1054,27 @@ async function maybeAdvanceAfterRemovalUnlocked(
       await emitRoomState(io, room);
     }
   } else if (gs.type === 'bomb' && (gs.stage === 'playing' || gs.stage === 'exploded')) {
-    const beforeLen = gs.alivePlayerIds.length;
-    gs.alivePlayerIds = gs.alivePlayerIds.filter((id) => id !== removedPlayerId);
+    const prevAlive = gs.alivePlayerIds;
+    const removedIdx = prevAlive.indexOf(removedPlayerId);
+    const beforeLen = prevAlive.length;
+    gs.alivePlayerIds = prevAlive.filter((id) => id !== removedPlayerId);
     if (gs.stage === 'exploded') {
-      if (gs.alivePlayerIds.length !== beforeLen) {
+      if (gs.alivePlayerIds.length === 1 && !gs.winnerId) {
+        const winnerId = gs.alivePlayerIds[0];
+        gs.winnerId = winnerId;
+        const winner = room.players.find((p) => p.id === winnerId);
+        if (winner) {
+          winner.score += 400;
+          winner.stats.bombWins = (winner.stats.bombWins ?? 0) + 1;
+        }
+        gs.stageEndsAt = Date.now() + BOMB_ROUND_END_MS;
+        await roomManager.saveRoom(room);
+        await emitRoomState(io, room);
+        const roundSnap = gs.round;
+        scheduleRoomTimer(roomCode, BOMB_ROUND_END_MS, () =>
+          withRoomLock(roomCode, () => advanceBombUnlocked(io, roomCode, 'exploded', roundSnap))
+        );
+      } else if (gs.alivePlayerIds.length !== beforeLen) {
         await roomManager.saveRoom(room);
         await emitRoomState(io, room);
       }
@@ -1069,7 +1104,18 @@ async function maybeAdvanceAfterRemovalUnlocked(
       );
     } else if (gs.currentHolderId === removedPlayerId || gs.alivePlayerIds.length !== beforeLen) {
       if (gs.currentHolderId === removedPlayerId) {
-        gs.currentHolderId = gs.alivePlayerIds[0];
+        // Keep circular turn order and grant a fair grace window to the newly assigned holder
+        const nextIdx = removedIdx >= 0 ? removedIdx % gs.alivePlayerIds.length : 0;
+        gs.currentHolderId = gs.alivePlayerIds[nextIdx];
+        const now = Date.now();
+        const remaining = gs.fuseEndsAt - now;
+        const graceMs = Math.max(remaining, 2_500);
+        gs.fuseEndsAt = now + graceMs;
+        const roundSnap = gs.round;
+        scheduleBombHeatUpdates(io, roomCode, gs.fuseStartedAt, gs.fuseEndsAt);
+        scheduleRoomTimer(roomCode, graceMs, () =>
+          withRoomLock(roomCode, () => explodeBombUnlocked(io, roomCode, roundSnap))
+        );
       }
       await roomManager.saveRoom(room);
       await emitRoomState(io, room);
@@ -1127,6 +1173,101 @@ function getSocketClientIp(socket: Socket): string {
     }
   }
   return socket.handshake.address || 'unknown';
+}
+
+/** Reschedule active stage timers after all players temporarily disconnected and someone reconnects. */
+function rescheduleActiveTimers(io: Server, room: Room): void {
+  const gs = room.gameState;
+  if (!gs || room.phase !== 'playing') return;
+  if (roomTimers.has(room.code)) return;
+
+  const code = room.code;
+  const now = Date.now();
+  const clampDelay = (targetAt: number) => Math.max(150, targetAt - now);
+
+  if (gs.type === 'trivia') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'question' || gs.stage === 'reveal') {
+      const stageSnap = gs.stage;
+      scheduleRoomTimer(code, clampDelay(gs.roundEndsAt), () =>
+        withRoomLock(code, () => advanceTriviaUnlocked(io, code, stageSnap, roundSnap))
+      );
+    }
+  } else if (gs.type === 'imposter') {
+    if (gs.stage === 'reveal' || gs.stage === 'discuss' || gs.stage === 'vote') {
+      const stageSnap = gs.stage;
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => advanceImposterUnlocked(io, code, stageSnap))
+      );
+    }
+  } else if (gs.type === 'draw') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'drawing') {
+      const remaining = clampDelay(gs.endsAt);
+      scheduleDrawHints(io, code, remaining, roundSnap);
+      scheduleRoomTimer(code, remaining, () =>
+        withRoomLock(code, () => advanceDrawUnlocked(io, code, 'drawing', roundSnap))
+      );
+    } else if (gs.stage === 'roundEnd') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => advanceDrawUnlocked(io, code, 'roundEnd', roundSnap))
+      );
+    }
+  } else if (gs.type === 'likely') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'vote') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => finalizeLikelyVoteUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'reveal') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => advanceLikelyUnlocked(io, code, 'reveal', roundSnap))
+      );
+    }
+  } else if (gs.type === 'duel') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'wait') {
+      const delayMs = 2000 + crypto.randomInt(0, 3000);
+      scheduleRoomTimer(code, delayMs, () =>
+        withRoomLock(code, () => triggerDuelGoUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'go') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => finishDuelRoundUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'reveal') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => advanceDuelUnlocked(io, code, 'reveal', roundSnap))
+      );
+    }
+  } else if (gs.type === 'bomb') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'playing') {
+      scheduleBombHeatUpdates(io, code, gs.fuseStartedAt, gs.fuseEndsAt);
+      scheduleRoomTimer(code, clampDelay(gs.fuseEndsAt), () =>
+        withRoomLock(code, () => explodeBombUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'exploded') {
+      scheduleRoomTimer(code, clampDelay(gs.stageEndsAt), () =>
+        withRoomLock(code, () => advanceBombUnlocked(io, code, 'exploded', roundSnap))
+      );
+    }
+  } else if (gs.type === 'bluff') {
+    const roundSnap = gs.round;
+    if (gs.stage === 'submit') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => openBluffVotingUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'vote') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => revealBluffRoundUnlocked(io, code, roundSnap))
+      );
+    } else if (gs.stage === 'reveal') {
+      scheduleRoomTimer(code, clampDelay(gs.endsAt), () =>
+        withRoomLock(code, () => advanceBluffUnlocked(io, code, 'reveal', roundSnap))
+      );
+    }
+  }
 }
 
 export function registerSocketHandlers(io: Server): void {
@@ -1290,7 +1431,7 @@ export function registerSocketHandlers(io: Server): void {
       const parsed = ReconnectRoomSchema.safeParse(payload);
       if (!parsed.success) return fail(ack, 'INVALID_PAYLOAD');
 
-      if (meta.roomCode && meta.roomCode !== parsed.data.roomCode) {
+      if (meta.roomCode && (meta.roomCode !== parsed.data.roomCode || meta.playerId !== parsed.data.playerId)) {
         await detachPreviousRoom(parsed.data.roomCode);
       }
 
@@ -1314,6 +1455,9 @@ export function registerSocketHandlers(io: Server): void {
         meta.roomCode = result.room.code;
         meta.playerId = result.player.id;
         await socket.join(result.room.code);
+
+        // Resume timers that were cancelled when all participants briefly disconnected
+        rescheduleActiveTimers(io, result.room);
 
         const strokes =
           result.room.gameState?.type === 'draw' ? await roomManager.getDrawStrokes(result.room.code) : undefined;
@@ -1351,10 +1495,15 @@ export function registerSocketHandlers(io: Server): void {
         const room = await roomManager.updateSettings(parsed.data.roomCode, actorId, parsed.data);
         if (!room) return fail(ack, 'FORBIDDEN');
 
-        if (languageChanged && !parsed.data.customWords) {
+        if (languageChanged) {
           await clearRoomCustomPacks(room.code);
-        } else if (Array.isArray(parsed.data.customWords) && parsed.data.customWords.length === 0) {
-          await clearRoomCustomWords(room.code);
+        } else {
+          if (parsed.data.clearCustomTrivia) {
+            await clearRoomCustomTrivia(room.code);
+          }
+          if (Array.isArray(parsed.data.customWords) && parsed.data.customWords.length === 0) {
+            await clearRoomCustomWords(room.code);
+          }
         }
 
         await emitRoomState(io, room);
@@ -1743,11 +1892,11 @@ export function registerSocketHandlers(io: Server): void {
         gs.currentHolderId = nextHolderId;
         gs.combo = pickRandomCombo(room.settings.language, gs.combo);
 
-        // Speed boost with capped fuse lifetime so rounds cannot stretch infinitely
+        // Speed boost with capped fuse lifetime while keeping next turn readable (>= 1.5s)
         const remaining = gs.fuseEndsAt - now;
         const elapsedFuse = now - gs.fuseStartedAt;
-        const hardCapRemaining = Math.max(500, MAX_BOMB_FUSE_LIFETIME_MS - elapsedFuse);
-        const graceFloor = Math.max(1_200, 2_200 - Math.max(0, gs.passCount - 4) * 150);
+        const hardCapRemaining = Math.max(1_500, MAX_BOMB_FUSE_LIFETIME_MS - elapsedFuse);
+        const graceFloor = Math.max(1_500, 2_200 - Math.max(0, gs.passCount - 4) * 150);
         const rawNext =
           remaining < graceFloor
             ? graceFloor + crypto.randomInt(0, 500)
@@ -1783,6 +1932,7 @@ export function registerSocketHandlers(io: Server): void {
 
         const player = room.players.find((p) => p.id === actorId);
         if (!player || player.socketId !== socket.id || player.isSpectator) return fail(ack, 'SPECTATOR');
+        if (gs.submissions[player.id]) return fail(ack, 'ALREADY_ANSWERED');
 
         if (normalizeBluffKey(parsed.data.text).length === 0) {
           return fail(ack, 'INVALID_PAYLOAD');
@@ -1820,6 +1970,7 @@ export function registerSocketHandlers(io: Server): void {
 
         const player = room.players.find((p) => p.id === actorId);
         if (!player || player.socketId !== socket.id || player.isSpectator) return fail(ack, 'SPECTATOR');
+        if (gs.votes[player.id]) return fail(ack, 'ALREADY_ANSWERED');
         const option = gs.options.find((o) => o.id === parsed.data.optionId);
         if (!option) return fail(ack, 'INVALID_TARGET');
         if (option.authorIds.includes(player.id)) return fail(ack, 'CANT_VOTE_OWN');
@@ -1963,6 +2114,7 @@ export function registerSocketHandlers(io: Server): void {
 
         const voter = room.players.find((p) => p.id === actorId);
         if (!voter || voter.socketId !== socket.id || voter.isSpectator) return fail(ack, 'SPECTATOR');
+        if (gs.votes[voter.id]) return fail(ack, 'ALREADY_ANSWERED');
         const targetExists = getActiveContestants(room).some((p) => p.id === parsed.data.targetPlayerId);
         if (!targetExists) return fail(ack, 'INVALID_TARGET');
 
@@ -1999,6 +2151,7 @@ export function registerSocketHandlers(io: Server): void {
         if (gs.answers[player.id]) return fail(ack, 'ALREADY_ANSWERED');
 
         const now = Date.now();
+        if (now > gs.roundEndsAt + 250) return fail(ack, 'ROUND_CLOSED');
         const remaining = Math.max(0, gs.roundEndsAt - now);
         const isCorrect = parsed.data.optionIndex === gs.correctIndex;
         const points = calculateTriviaPoints(isCorrect, remaining, gs.roundDurationMs ?? 15_000);
@@ -2008,16 +2161,6 @@ export function registerSocketHandlers(io: Server): void {
           answeredAt: now,
           points,
         };
-
-        if (isCorrect) {
-          player.score += points;
-          player.streak += 1;
-          if (remaining > (gs.roundDurationMs ?? 15_000) * 0.7) {
-            player.stats.fastAnswers += 1;
-          }
-        } else {
-          player.streak = 0;
-        }
 
         await roomManager.saveRoom(room);
         await emitRoomState(io, room);
@@ -2088,6 +2231,7 @@ export function registerSocketHandlers(io: Server): void {
 
         const voter = room.players.find((p) => p.id === actorId);
         if (!voter || voter.socketId !== socket.id || voter.isSpectator) return fail(ack, 'SPECTATOR');
+        if (gs.votes[voter.id]) return fail(ack, 'ALREADY_ANSWERED');
 
         const targetExists = getActiveContestants(room).some((p) => p.id === parsed.data.targetPlayerId);
         if (!targetExists) return fail(ack, 'INVALID_TARGET');
@@ -2126,32 +2270,40 @@ export function registerSocketHandlers(io: Server): void {
       });
     });
 
-    safeOn('draw:stroke', async (payload) => {
-      if (!socketRateLimiter.allow(socket.id, 'draw:stroke', 45, 1000)) return;
+    safeOn('draw:stroke', async (payload, ack) => {
+      if (!socketRateLimiter.allow(socket.id, 'draw:stroke', 45, 1000)) {
+        return fail(ack, 'RATE_LIMITED');
+      }
       const parsed = DrawStrokeSchema.safeParse(payload);
-      if (!parsed.success || !meta.playerId) return;
+      if (!parsed.success || !meta.playerId) return fail(ack, 'INVALID_PAYLOAD');
 
       // Mitigate synchronous main-thread floodFill DoS on viewer clients
       if (parsed.data.stroke.tool === 'fill') {
-        if (!socketRateLimiter.allow(socket.id, 'draw:fill', 3, 3000)) return;
+        if (!socketRateLimiter.allow(socket.id, 'draw:fill', 3, 3000)) {
+          return fail(ack, 'RATE_LIMITED');
+        }
       }
 
-      const room = await roomManager.getRoom(parsed.data.roomCode);
-      if (!room || !room.gameState || room.gameState.type !== 'draw') return;
-      const drawer = room.players.find((p) => p.id === meta.playerId);
-      if (!drawer || drawer.socketId !== socket.id) return;
-      const gs = room.gameState;
-      if (gs.stage !== 'drawing' || gs.currentDrawerId !== meta.playerId) return;
+      const actorId = meta.playerId;
+      await withRoomLock(parsed.data.roomCode, async () => {
+        const room = await roomManager.getRoom(parsed.data.roomCode);
+        if (!room || !room.gameState || room.gameState.type !== 'draw') return fail(ack, 'INVALID_STATE');
+        const drawer = room.players.find((p) => p.id === actorId);
+        if (!drawer || drawer.socketId !== socket.id) return fail(ack, 'FORBIDDEN');
+        const gs = room.gameState;
+        if (gs.stage !== 'drawing' || gs.currentDrawerId !== actorId) return fail(ack, 'ROUND_CLOSED');
 
-      if (parsed.data.stroke.tool === 'fill') {
-        const existingStrokes = await roomManager.getDrawStrokes(room.code);
-        const fillCount = existingStrokes.filter((s) => s.tool === 'fill').length;
-        if (fillCount >= MAX_DRAW_FILLS_PER_ROUND) return;
-      }
+        if (parsed.data.stroke.tool === 'fill') {
+          const existingStrokes = await roomManager.getDrawStrokes(room.code);
+          const fillCount = existingStrokes.filter((s) => s.tool === 'fill').length;
+          if (fillCount >= MAX_DRAW_FILLS_PER_ROUND) return fail(ack, 'RATE_LIMITED');
+        }
 
-      // Append atomically to Redis list — zero read-modify-write race with guesses/clears/undo
-      await roomManager.pushDrawStroke(room.code, parsed.data.stroke);
-      socket.to(room.code).emit('draw:stroke', parsed.data.stroke);
+        // Append atomically to Redis list — zero read-modify-write race with guesses/clears/undo
+        await roomManager.pushDrawStroke(room.code, parsed.data.stroke);
+        socket.to(room.code).emit('draw:stroke', parsed.data.stroke);
+        if (typeof ack === 'function') ack({ ok: true, strokeId: parsed.data.stroke.id });
+      });
     });
 
     safeOn('draw:clear', async (payload) => {
@@ -2159,15 +2311,18 @@ export function registerSocketHandlers(io: Server): void {
       const parsed = RoomActionSchema.safeParse(payload);
       if (!parsed.success || !meta.playerId) return;
 
-      const room = await roomManager.getRoom(parsed.data.roomCode);
-      if (!room || !room.gameState || room.gameState.type !== 'draw') return;
-      const drawer = room.players.find((p) => p.id === meta.playerId);
-      if (!drawer || drawer.socketId !== socket.id) return;
-      const gs = room.gameState;
-      if (gs.stage !== 'drawing' || gs.currentDrawerId !== meta.playerId) return;
+      const actorId = meta.playerId;
+      await withRoomLock(parsed.data.roomCode, async () => {
+        const room = await roomManager.getRoom(parsed.data.roomCode);
+        if (!room || !room.gameState || room.gameState.type !== 'draw') return;
+        const drawer = room.players.find((p) => p.id === actorId);
+        if (!drawer || drawer.socketId !== socket.id) return;
+        const gs = room.gameState;
+        if (gs.stage !== 'drawing' || gs.currentDrawerId !== actorId) return;
 
-      await roomManager.clearDrawStrokes(room.code);
-      io.to(room.code).emit('draw:clear');
+        await roomManager.clearDrawStrokes(room.code);
+        io.to(room.code).emit('draw:clear');
+      });
     });
 
     safeOn('draw:undo', async (payload) => {
@@ -2175,17 +2330,20 @@ export function registerSocketHandlers(io: Server): void {
       const parsed = RoomActionSchema.safeParse(payload);
       if (!parsed.success || !meta.playerId) return;
 
-      const room = await roomManager.getRoom(parsed.data.roomCode);
-      if (!room || !room.gameState || room.gameState.type !== 'draw') return;
-      const drawer = room.players.find((p) => p.id === meta.playerId);
-      if (!drawer || drawer.socketId !== socket.id) return;
-      const gs = room.gameState;
-      if (gs.stage !== 'drawing' || gs.currentDrawerId !== meta.playerId) return;
+      const actorId = meta.playerId;
+      await withRoomLock(parsed.data.roomCode, async () => {
+        const room = await roomManager.getRoom(parsed.data.roomCode);
+        if (!room || !room.gameState || room.gameState.type !== 'draw') return;
+        const drawer = room.players.find((p) => p.id === actorId);
+        if (!drawer || drawer.socketId !== socket.id) return;
+        const gs = room.gameState;
+        if (gs.stage !== 'drawing' || gs.currentDrawerId !== actorId) return;
 
-      const popped = await roomManager.popDrawStroke(room.code);
-      if (!popped) return;
-      // Lightweight delta event instead of rebroadcasting all strokes inside room:state
-      io.to(room.code).emit('draw:undo', { strokeId: popped.id });
+        const popped = await roomManager.popDrawStroke(room.code);
+        if (!popped) return;
+        // Lightweight delta event instead of rebroadcasting all strokes inside room:state
+        io.to(room.code).emit('draw:undo', { strokeId: popped.id });
+      });
     });
 
     safeOn('draw:guess', async (payload, ack) => {

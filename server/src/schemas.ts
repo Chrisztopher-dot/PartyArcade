@@ -87,6 +87,7 @@ export const UpdateSettingsSchema = z.object({
   likelyRounds: z.number().int().min(3).max(12).optional(),
   bluffRounds: z.number().int().min(3).max(10).optional(),
   customWords: CustomWordsSchema.optional(),
+  clearCustomTrivia: z.boolean().optional(),
 });
 
 export const StartGameSchema = z.object({

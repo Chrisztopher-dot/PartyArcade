@@ -67,17 +67,25 @@ export async function loadWasmEngine(): Promise<WasmExports | null> {
   loadingPromise = (async () => {
     try {
       if (typeof window === 'undefined' || typeof WebAssembly === 'undefined') {
+        loadingPromise = null;
         return null;
       }
       const res = await fetch('/wasm/party_engine.wasm');
-      if (!res.ok) return null;
+      if (!res.ok) {
+        loadingPromise = null;
+        return null;
+      }
       const bytes = await res.arrayBuffer();
       const { instance } = await WebAssembly.instantiate(bytes);
       const exports = instance.exports as unknown as WasmExports;
-      if (typeof exports.best_move !== 'function') return null;
+      if (typeof exports.best_move !== 'function') {
+        loadingPromise = null;
+        return null;
+      }
       cachedExports = exports;
       return cachedExports;
     } catch {
+      loadingPromise = null;
       return null;
     }
   })();
@@ -155,6 +163,7 @@ export async function computeConnectFourAiMove(
   const start = performance.now();
 
   // Offload Rust/WASM search to a Web Worker with a hard timeout so depth 6 never hangs UI
+  let workerTimedOut = false;
   const worker = getWorker();
   if (worker) {
     const workerResult = await new Promise<{ ok: boolean; col?: number; nodes?: number; timeMs?: number }>(
@@ -162,6 +171,7 @@ export async function computeConnectFourAiMove(
         const id = ++workerSeq;
         const timer = window.setTimeout(() => {
           if (pendingWorker.delete(id)) {
+            workerTimedOut = true;
             resetBrokenWorker();
             resolve({ ok: false });
           }
@@ -183,24 +193,27 @@ export async function computeConnectFourAiMove(
     }
   }
 
-  const wasm = await loadWasmEngine();
-  if (wasm) {
-    wasm.reset_board();
-    for (let r = 0; r < 6; r++) {
-      for (let c = 0; c < 7; c++) {
-        if (board[r][c] !== 0) {
-          wasm.set_cell(r, c, board[r][c]);
+  // Never block the main UI thread with the same full-depth search after a worker timeout
+  if (!workerTimedOut) {
+    const wasm = await loadWasmEngine();
+    if (wasm) {
+      wasm.reset_board();
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 7; c++) {
+          if (board[r][c] !== 0) {
+            wasm.set_cell(r, c, board[r][c]);
+          }
         }
       }
+      const col = wasm.best_move(depth, aiPlayer);
+      const nodes = wasm.get_last_nodes();
+      return {
+        col,
+        engine: 'rust-wasm',
+        nodes,
+        timeMs: Math.round((performance.now() - start) * 10) / 10,
+      };
     }
-    const col = wasm.best_move(depth, aiPlayer);
-    const nodes = wasm.get_last_nodes();
-    return {
-      col,
-      engine: 'rust-wasm',
-      nodes,
-      timeMs: Math.round((performance.now() - start) * 10) / 10,
-    };
   }
 
   const clone = board.map((row) => [...row]) as ConnectFourBoard;

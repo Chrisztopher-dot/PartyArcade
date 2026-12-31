@@ -35,8 +35,8 @@ function statsKey(lang: Language) {
 function streakKey(lang: Language) {
   return `partyarcade:wordle:streak:${lang}`;
 }
-function dailyDoneWordKey(lang: Language) {
-  return `partyarcade:wordle:daily:${lang}:${getTodayKey()}`;
+function dailyDoneWordKey(lang: Language, dateKey: string = getTodayKey()) {
+  return `partyarcade:wordle:daily:${lang}:${dateKey}`;
 }
 
 function seenKey(lang: Language) {
@@ -63,9 +63,9 @@ function pickUnseenWord(lang: Language): string {
   return chosen;
 }
 
-function pickDailyWord(lang: Language): string {
+function pickDailyWord(lang: Language, dateKey?: string): string {
   const list = WORDLE_WORDS[lang];
-  return list[pickDailyIndex(list.length, `wordle:${lang}`)];
+  return list[pickDailyIndex(list.length, `wordle:${lang}`, dateKey ? new Date(`${dateKey}T12:00:00Z`) : new Date())];
 }
 
 function statusTileClass(status?: LetterStatus): string {
@@ -79,6 +79,7 @@ export function WordleGame() {
   const { language, t } = useI18n();
   const [dictLang, setDictLang] = useState<Language>(language);
   const [dailyMode, setDailyMode] = useState(true);
+  const [dailyDateKey, setDailyDateKey] = useState<string>(() => getTodayKey());
   const [target, setTarget] = useState<string>(() => pickDailyWord(language));
   const [guesses, setGuesses] = useState<string[]>([]);
   const [currentGuess, setCurrentGuess] = useState('');
@@ -92,7 +93,11 @@ export function WordleGame() {
   const shakeTimerRef = useRef<number | null>(null);
   const hasProgressRef = useRef(false);
   const initializedRef = useRef(false);
+  const dailyModeRef = useRef(dailyMode);
+  const dailyDateKeyRef = useRef(dailyDateKey);
   hasProgressRef.current = guesses.length > 0 || currentGuess.length > 0;
+  dailyModeRef.current = dailyMode;
+  dailyDateKeyRef.current = dailyDateKey;
 
   const clearUiTimers = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -120,10 +125,13 @@ export function WordleGame() {
       setKeyStatuses({});
 
       if (isDaily) {
-        const word = pickDailyWord(lang);
+        const dateKey = getTodayKey();
+        dailyDateKeyRef.current = dateKey;
+        setDailyDateKey(dateKey);
+        const word = pickDailyWord(lang, dateKey);
         setTarget(word);
         const saved = readJson<{ guesses: string[]; status: 'playing' | 'won' | 'lost' } | null>(
-          dailyDoneWordKey(lang),
+          dailyDoneWordKey(lang, dateKey),
           null
         );
         if (saved) {
@@ -154,9 +162,9 @@ export function WordleGame() {
     }
     // Avoid wiping an in-progress board when the user only switches UI language
     if (!hasProgressRef.current) {
-      resetGame(language, dailyMode);
+      resetGame(language, dailyModeRef.current);
     }
-  }, [dailyMode, language, resetGame]);
+  }, [language, resetGame]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -194,7 +202,10 @@ export function WordleGame() {
     const nextStatus = won ? 'won' : lost ? 'lost' : 'playing';
 
     if (dailyMode) {
-      writeJson(dailyDoneWordKey(dictLang), { guesses: nextGuesses, status: nextStatus });
+      writeJson(dailyDoneWordKey(dictLang, dailyDateKeyRef.current), {
+        guesses: nextGuesses,
+        status: nextStatus,
+      });
     }
 
     if (won) {
@@ -205,7 +216,10 @@ export function WordleGame() {
       setStats(nextStats);
       writeJson(statsKey(dictLang), nextStats);
       if (dailyMode) {
-        const nextStreak = recordDailyCompletion(streakKey(dictLang));
+        const nextStreak = recordDailyCompletion(
+          streakKey(dictLang),
+          new Date(`${dailyDateKeyRef.current}T12:00:00Z`)
+        );
         setStreak(nextStreak);
         unlockAchievement('daily_streaker');
       }
@@ -250,6 +264,7 @@ export function WordleGame() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Enter' && (tag === 'BUTTON' || tag === 'A')) return;
       if (e.key === 'Enter') {
+        if (e.repeat) return;
         e.preventDefault();
         handleKey('ENTER');
       } else if (e.key === 'Backspace') {
@@ -269,7 +284,8 @@ export function WordleGame() {
   }, [dictLang, handleKey]);
 
   const winRate = stats.played > 0 ? Math.round((stats.wins / stats.played) * 100) : 0;
-  const dailyDone = dailyMode && isDailyCompletedToday(streakKey(dictLang));
+  const dailyDone =
+    dailyMode && isDailyCompletedToday(streakKey(dictLang), new Date(`${dailyDateKey}T12:00:00Z`));
 
   return (
     <div className="mx-auto max-w-lg">
@@ -284,6 +300,7 @@ export function WordleGame() {
             {(['sv', 'en'] as const).map((lang) => (
               <button
                 key={lang}
+                aria-pressed={dictLang === lang}
                 onClick={() => resetGame(lang, dailyMode)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-bold uppercase ${
                   dictLang === lang ? 'bg-arcade-purple text-white' : 'text-slate-300 hover:text-white'
@@ -295,6 +312,7 @@ export function WordleGame() {
           </div>
           <div className="flex items-center rounded-xl border border-arcade-border bg-arcade-card p-1">
             <button
+              aria-pressed={dailyMode}
               onClick={() => resetGame(dictLang, true)}
               className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold ${
                 dailyMode ? 'bg-arcade-neon text-slate-950' : 'text-slate-300'
@@ -304,6 +322,7 @@ export function WordleGame() {
               {t.arcade.dailyMode}
             </button>
             <button
+              aria-pressed={!dailyMode}
               onClick={() => resetGame(dictLang, false)}
               className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
                 !dailyMode ? 'bg-arcade-blue text-slate-950' : 'text-slate-300'
@@ -399,7 +418,7 @@ export function WordleGame() {
                   lang: dictLang,
                   uiLang: language,
                   isDaily: dailyMode,
-                  dateKey: getTodayKey(),
+                  dateKey: dailyDateKey,
                 })
               }
             />

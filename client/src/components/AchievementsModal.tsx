@@ -16,10 +16,12 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
   const { t } = useI18n();
   const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
     return () => {
       if (prevFocus && prevFocus.isConnected) {
         prevFocus.focus();
@@ -47,7 +49,7 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
     a.href = url;
     a.download = `partyarcade-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setStatusMsg({ text: t.achievements.exportDone });
   };
 
@@ -88,7 +90,7 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
             </h2>
             <p className="mt-1 text-sm text-slate-400">{t.achievements.subtitle}</p>
           </div>
-          <button onClick={onClose} className="btn-ghost p-2" aria-label={t.app.close}>
+          <button ref={closeBtnRef} onClick={onClose} className="btn-ghost p-2" aria-label={t.app.close}>
             <X className="h-4 w-4" />
           </button>
         </div>

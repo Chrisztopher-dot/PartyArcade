@@ -83,6 +83,12 @@ export function BluffView({
   }, [isTvHost, game.stage, game.round, game.question, game.truth, room.settings.language]);
 
   useEffect(() => {
+    if (game.stage === 'podium') {
+      lastRevealCueRef.current = null;
+    }
+  }, [game.stage]);
+
+  useEffect(() => {
     if (!isHost || game.stage !== 'reveal') return;
     const key = `bluff-reveal:${game.round}`;
     if (lastRevealCueRef.current !== key) {

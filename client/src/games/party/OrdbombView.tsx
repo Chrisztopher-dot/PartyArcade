@@ -77,6 +77,13 @@ export function OrdbombView({
     }
   }, [game.lastAcceptedAt, isHost]);
 
+  // Reset cue dedupe refs when returning to podium so rematches starting at round 1 replay cues
+  useEffect(() => {
+    if (game.stage === 'podium') {
+      lastExplodedRef.current = null;
+    }
+  }, [game.stage]);
+
   // Host-only explosion cue
   useEffect(() => {
     if (!isHost || game.stage !== 'exploded') return;
@@ -225,7 +232,7 @@ export function OrdbombView({
                     spellCheck={false}
                     className="flex-1 rounded-xl border-2 border-arcade-border bg-arcade-bg px-4 py-3 text-base font-semibold text-white placeholder-slate-500 focus:border-arcade-gold focus:outline-none"
                   />
-                  <button type="submit" disabled={submitting || word.trim().length < 2} className="btn-coral px-5 py-3">
+                  <button type="submit" disabled={submitting || word.trim().length < 3} className="btn-coral px-5 py-3">
                     {t.party.bomb.submitBtn}
                   </button>
                 </form>

@@ -161,8 +161,8 @@ export function MostLikelyView({
               className="relative flex flex-col items-center gap-2 rounded-2xl border-2 border-arcade-border bg-arcade-card p-4 transition-all hover:border-arcade-purple hover:bg-arcade-purple/15 active:scale-95 disabled:opacity-60 disabled:cursor-default"
             >
               {game.votedPlayerIds.includes(p.id) && (
-                <span className="absolute right-2 top-2 rounded-full bg-arcade-neon/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-neon">
-                  ✓
+                <span className="absolute right-2 top-2 rounded-full bg-arcade-blue/20 px-1.5 py-0.5 text-[10px] font-bold text-arcade-blue">
+                  {t.party.likely.voted}
                 </span>
               )}
               <span className="text-4xl">{p.avatar}</span>
@@ -194,7 +194,7 @@ export function MostLikelyView({
                         {p.avatar} {p.name} {isWinner ? '👑' : ''}
                       </span>
                       <span className="font-mono text-xs text-slate-300">
-                        {count} {t.party.likely.votes}
+                        {count} {count === 1 ? t.party.likely.vote : t.party.likely.votes}
                       </span>
                     </div>
                     <div className="h-2.5 w-full overflow-hidden rounded-full bg-arcade-bg">
