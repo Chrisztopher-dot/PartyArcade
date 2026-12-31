@@ -73,16 +73,17 @@ export function AchievementsModal({ open, onClose, unlocked, onProgressImported 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#03050c]/80 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="badges-title"
       onClick={onClose}
     >
       <div
-        className="glass-panel max-h-[90dvh] w-full max-w-lg overflow-y-auto p-5 shadow-2xl animate-popIn sm:p-6"
+        className="glass-panel relative max-h-[90dvh] w-full max-w-lg overflow-y-auto p-5 shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] animate-popIn sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-arcade-gold/70 to-transparent" />
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 id="badges-title" className="font-display text-2xl font-bold text-white">

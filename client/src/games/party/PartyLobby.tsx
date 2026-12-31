@@ -551,15 +551,16 @@ export function PartyLobby(props: PartyLobbyProps) {
       <ReactionOverlay reactions={reactions} />
 
       {/* Top Room Bar */}
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="glass-panel relative overflow-hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-arcade-blue/60 to-transparent" />
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
               {t.party.roomCode}
             </span>
             <span
               data-testid="room-code-display"
-              className="rounded-lg bg-arcade-bg px-3 py-1 font-mono text-xl font-bold tracking-[0.22em] text-arcade-blue border border-arcade-blue/40"
+              className="rounded-xl bg-[#060913] px-3.5 py-1 font-mono text-xl font-bold tracking-[0.24em] text-sky-300 border border-sky-400/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_20px_-6px_rgba(56,189,248,0.5)]"
             >
               {room.code}
             </span>
@@ -755,14 +756,15 @@ export function PartyLobby(props: PartyLobbyProps) {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Left: Room Code + QR + Players */}
           <div className="space-y-4">
-            <div className="glass-panel flex flex-col items-center p-6 text-center">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+            <div className="glass-panel relative overflow-hidden flex flex-col items-center p-6 text-center">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-arcade-blue/60 to-transparent" />
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">
                 {t.party.scanToJoin}
               </p>
-              <div className="mt-3 rounded-2xl bg-white p-3 shadow-lg">
+              <div className="mt-3.5 rounded-2xl bg-white p-3.5 shadow-[0_14px_40px_-10px_rgba(56,189,248,0.35)] ring-4 ring-white/10">
                 <QRCodeSVG value={joinUrl} size={148} level="M" />
               </div>
-              <p className="mt-4 font-mono text-4xl font-bold tracking-[0.28em] text-arcade-blue">
+              <p className="mt-4 font-mono text-4xl font-bold tracking-[0.28em] bg-gradient-to-r from-sky-200 via-arcade-blue to-violet-300 bg-clip-text text-transparent">
                 {room.code}
               </p>
               <button onClick={handleCopyLink} className="btn-ghost mt-3 w-full py-2 text-xs">
@@ -871,15 +873,30 @@ export function PartyLobby(props: PartyLobbyProps) {
                       soundManager.click();
                       props.onUpdateSettings({ selectedGame: gameKey });
                     }}
-                    className={`rounded-2xl border-2 p-4 text-left transition-all ${
+                    className={`game-tile group p-4 text-left ${
                       selected
-                        ? 'border-arcade-blue bg-arcade-blue/15 shadow-glowBlue'
-                        : 'border-arcade-border bg-arcade-card/60 hover:border-slate-500'
-                    } disabled:cursor-default`}
+                        ? '!border-sky-400/75 !bg-gradient-to-br !from-sky-500/20 !to-blue-600/10 shadow-[0_0_28px_-8px_rgba(56,189,248,0.55),inset_0_1px_0_rgba(255,255,255,0.16)]'
+                        : 'hover:border-white/25'
+                    } ${isHost ? 'cursor-pointer' : 'disabled:cursor-default'}`}
                   >
-                    <span className="text-3xl">{gameIcons[gameKey]}</span>
-                    <h3 className="mt-2 font-display text-lg font-bold text-white">{info.name}</h3>
-                    <p className="mt-1 text-xs text-slate-300 leading-snug">{info.desc}</p>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`flex h-11 w-11 items-center justify-center rounded-xl border text-2xl transition-transform duration-200 ${
+                          selected
+                            ? 'border-sky-400/40 bg-sky-400/15 scale-105'
+                            : 'border-white/[0.08] bg-white/[0.04] group-hover:scale-105'
+                        }`}
+                      >
+                        {gameIcons[gameKey]}
+                      </span>
+                      {selected && (
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-arcade-blue text-slate-950 shadow-sm">
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="mt-3 font-display text-lg font-bold text-white">{info.name}</h3>
+                    <p className="mt-1 text-xs text-slate-300/85 leading-snug">{info.desc}</p>
                   </button>
                 );
               })}

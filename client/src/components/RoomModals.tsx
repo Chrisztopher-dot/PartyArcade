@@ -73,7 +73,7 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#03050c]/80 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="host-modal-title"
@@ -83,9 +83,10 @@ export function HostRoomModal({ open, onClose, onSubmit, error, busy }: HostModa
     >
       <form
         onSubmit={handleSubmit}
-        className="glass-panel max-h-[90dvh] w-full max-w-md overflow-y-auto p-5 shadow-2xl animate-popIn sm:p-6"
+        className="glass-panel relative max-h-[90dvh] w-full max-w-md overflow-y-auto p-5 shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] animate-popIn sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-arcade-blue/70 to-transparent" />
         <div className="mb-5 flex items-center justify-between">
           <h2 id="host-modal-title" className="font-display text-2xl font-bold text-white">
             {t.home.hostModal.title}
@@ -255,7 +256,7 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#03050c]/80 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="join-modal-title"
@@ -265,9 +266,10 @@ export function JoinRoomModal({ open, initialCode = '', onClose, onSubmit, error
     >
       <form
         onSubmit={handleSubmit}
-        className="glass-panel max-h-[90dvh] w-full max-w-md overflow-y-auto p-5 shadow-2xl animate-popIn sm:p-6"
+        className="glass-panel relative max-h-[90dvh] w-full max-w-md overflow-y-auto p-5 shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] animate-popIn sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-arcade-coral/70 to-transparent" />
         <div className="mb-5 flex items-center justify-between">
           <h2 id="join-modal-title" className="font-display text-2xl font-bold text-white">
             {t.home.joinModal.title}

@@ -1,28 +1,28 @@
 @import "tailwindcss";
 
 @theme {
-  --color-arcade-bg: #090d1a;
-  --color-arcade-surface: #11182c;
-  --color-arcade-card: #172038;
-  --color-arcade-border: #243154;
+  --color-arcade-bg: #05070f;
+  --color-arcade-surface: #0b1020;
+  --color-arcade-card: #121a30;
+  --color-arcade-border: #1e2a47;
   --color-arcade-blue: #38bdf8;
-  --color-arcade-electric: #2563eb;
-  --color-arcade-coral: #ff6b6b;
+  --color-arcade-electric: #3b82f6;
+  --color-arcade-coral: #ff6b7a;
   --color-arcade-lime: #84cc16;
   --color-arcade-neon: #a3e635;
-  --color-arcade-gold: #facc15;
-  --color-arcade-purple: #a855f7;
+  --color-arcade-gold: #fbbf24;
+  --color-arcade-purple: #a78bfa;
 
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --shadow-glowBlue: 0 0 24px -4px rgba(56, 189, 248, 0.45);
-  --shadow-glowCoral: 0 0 24px -4px rgba(255, 107, 107, 0.45);
-  --shadow-glowLime: 0 0 24px -4px rgba(163, 230, 53, 0.4);
+  --shadow-glowBlue: 0 8px 30px -6px rgba(56, 189, 248, 0.45), 0 0 0 1px rgba(56, 189, 248, 0.25);
+  --shadow-glowCoral: 0 8px 30px -6px rgba(255, 107, 122, 0.45), 0 0 0 1px rgba(255, 107, 122, 0.25);
+  --shadow-glowLime: 0 8px 30px -6px rgba(163, 230, 53, 0.38), 0 0 0 1px rgba(163, 230, 53, 0.22);
 
   --animate-floatUp: floatUp 2.6s ease-out forwards;
-  --animate-popIn: popIn 0.25s ease-out;
+  --animate-popIn: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   --animate-shake: shake 0.35s ease-in-out;
 
   @keyframes floatUp {
@@ -42,15 +42,15 @@
 
   @keyframes popIn {
     0% {
-      transform: scale(0.85);
+      transform: scale(0.92) translateY(6px);
       opacity: 0;
     }
     70% {
-      transform: scale(1.06);
+      transform: scale(1.02) translateY(0);
       opacity: 1;
     }
     100% {
-      transform: scale(1);
+      transform: scale(1) translateY(0);
       opacity: 1;
     }
   }
@@ -71,19 +71,32 @@
 @layer base {
   html,
   body {
-    background-color: #090d1a;
+    background-color: #05070f;
     color: #f1f5f9;
     font-family: "Inter", system-ui, -apple-system, sans-serif;
     overflow-x: clip;
     min-height: 100dvh;
     -webkit-tap-highlight-color: transparent;
+    color-scheme: dark;
   }
 
   button:focus-visible,
   input:focus-visible,
-  select:focus-visible {
+  select:focus-visible,
+  a:focus-visible {
     outline: 2px solid #38bdf8;
     outline-offset: 2px;
+  }
+
+  input,
+  select {
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+
+  input:focus,
+  select:focus {
+    border-color: rgba(56, 189, 248, 0.7);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
   }
 }
 
@@ -101,11 +114,31 @@
 @keyframes tensionPulse {
   0%, 100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(255, 107, 107, 0.35);
+    box-shadow: 0 0 0 0 rgba(255, 107, 122, 0.4);
   }
   50% {
     transform: scale(1.06);
-    box-shadow: 0 0 0 6px rgba(255, 107, 107, 0);
+    box-shadow: 0 0 0 7px rgba(255, 107, 122, 0);
+  }
+}
+
+@keyframes livePing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  75%, 100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes auroraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.06);
   }
 }
 
@@ -113,32 +146,166 @@
   animation: tensionPulse 0.85s ease-in-out infinite;
 }
 
+.live-dot {
+  position: relative;
+  display: inline-flex;
+  height: 0.45rem;
+  width: 0.45rem;
+  flex-shrink: 0;
+}
+
+.live-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: currentColor;
+  animation: livePing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.live-dot::after {
+  content: "";
+  position: relative;
+  height: 100%;
+  width: 100%;
+  border-radius: 9999px;
+  background-color: currentColor;
+}
+
+/* Deep-space editorial canvas with layered ambient aurora + subtle faded dot matrix */
 .neo-grid-bg {
+  position: relative;
+  background-color: #05070f;
   background-image:
-    radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.14), transparent 36%),
-    radial-gradient(circle at 85% 12%, rgba(255, 107, 107, 0.12), transparent 34%),
-    radial-gradient(circle at 50% 88%, rgba(163, 230, 53, 0.08), transparent 40%),
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: auto, auto, auto, 40px 40px, 40px 40px;
+    radial-gradient(ellipse 70% 45% at 15% -5%, rgba(56, 189, 248, 0.16), transparent 65%),
+    radial-gradient(ellipse 55% 40% at 85% 0%, rgba(167, 139, 250, 0.15), transparent 62%),
+    radial-gradient(ellipse 50% 40% at 92% 45%, rgba(255, 107, 122, 0.09), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 45% 98%, rgba(163, 230, 53, 0.08), transparent 65%),
+    radial-gradient(rgba(148, 163, 184, 0.11) 1px, transparent 1px);
+  background-size: auto, auto, auto, auto, 28px 28px;
 }
 
+.aurora-glow {
+  animation: auroraDrift 14s ease-in-out infinite;
+}
+
+.gradient-text-hero {
+  background: linear-gradient(135deg, #ffffff 0%, #e0f2fe 38%, #7dd3fc 68%, #c4b5fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Layered obsidian glass panel with top specular highlight */
 .glass-panel {
-  @apply bg-arcade-surface/85 backdrop-blur-md border border-arcade-border rounded-2xl;
+  border-radius: 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    180deg,
+    rgba(16, 23, 42, 0.84) 0%,
+    rgba(9, 13, 25, 0.9) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 20px 50px -24px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
+/* Elevated interactive card tile used on home & lobby */
+.game-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(
+    165deg,
+    rgba(24, 34, 62, 0.72) 0%,
+    rgba(12, 18, 34, 0.86) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 24px -14px rgba(0, 0, 0, 0.7);
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s ease,
+    background 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.game-tile:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(
+    165deg,
+    rgba(30, 42, 76, 0.86) 0%,
+    rgba(15, 22, 42, 0.94) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 34px -18px rgba(0, 0, 0, 0.85);
+}
+
+.game-tile:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Tactile gradient action buttons with inner bevel highlight */
 .btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-blue text-slate-950 font-bold px-5 py-3 transition-all hover:bg-sky-300 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowBlue cursor-pointer;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl font-bold px-5 py-3 text-slate-950 transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 50%, #0ea5e9 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 10px 26px -8px rgba(56, 189, 248, 0.55);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 14px 32px -8px rgba(56, 189, 248, 0.65);
 }
 
 .btn-coral {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-coral text-slate-950 font-bold px-5 py-3 transition-all hover:bg-rose-400 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowCoral cursor-pointer;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl font-bold px-5 py-3 text-slate-950 transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  background: linear-gradient(135deg, #fda4af 0%, #ff6b7a 52%, #f43f5e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 10px 26px -8px rgba(255, 107, 122, 0.52);
+}
+
+.btn-coral:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 14px 32px -8px rgba(255, 107, 122, 0.62);
 }
 
 .btn-lime {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-neon text-slate-950 font-bold px-5 py-3 transition-all hover:bg-lime-300 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-glowLime cursor-pointer;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl font-bold px-5 py-3 text-slate-950 transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  background: linear-gradient(135deg, #d9f99d 0%, #a3e635 52%, #65a30d 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 10px 26px -8px rgba(163, 230, 53, 0.45);
+}
+
+.btn-lime:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 14px 32px -8px rgba(163, 230, 53, 0.55);
 }
 
 .btn-ghost {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-arcade-card/80 border border-arcade-border text-slate-100 font-semibold px-4 py-2.5 transition-all hover:border-arcade-blue/60 hover:bg-arcade-card active:scale-[0.98] disabled:opacity-50 cursor-pointer;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl text-slate-100 font-semibold px-4 py-2.5 transition-all active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, rgba(22, 31, 56, 0.85) 0%, rgba(14, 20, 38, 0.88) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: linear-gradient(180deg, rgba(30, 42, 74, 0.92) 0%, rgba(18, 26, 48, 0.95) 100%);
 }
